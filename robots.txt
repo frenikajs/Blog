@@ -1,0 +1,9 @@
+User-agent: *
+Allow: /
+
+Disallow: /admin/
+Disallow: /install.php
+Disallow: /config.php
+Disallow: /search
+
+Sitemap: https://blog.frenikadevon.com/sitemap.xml
