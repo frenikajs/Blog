@@ -9,16 +9,24 @@ if (is_logged_in()) {
 
 $error = '';
 
+// Repeated failures from one IP lock the form for a while (includes/auth.php).
+$lockedFor = login_lockout_remaining();
+
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    if (!verify_csrf($_POST['csrf_token'] ?? '')) {
+    if ($lockedFor > 0) {
+        $error = 'Too many failed attempts. Try again in ' . (int)ceil($lockedFor / 60) . ' minute(s).';
+    } elseif (!verify_csrf($_POST['csrf_token'] ?? '')) {
         $error = 'Invalid request. Please try again.';
     } else {
         if (login($_POST['password'] ?? '')) {
             header('Location: ' . SITE_URL . '/admin/');
             exit;
         } else {
-            $error = 'Incorrect password.';
             sleep(1); // Slow brute force
+            $lockedFor = login_lockout_remaining();
+            $error = $lockedFor > 0
+                ? 'Too many failed attempts. Try again in ' . (int)ceil($lockedFor / 60) . ' minute(s).'
+                : 'Incorrect password.';
         }
     }
 }
@@ -47,7 +55,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
       <label for="password">Password</label>
       <input id="password" type="password" name="password" autofocus required class="form-control">
     </div>
-    <button type="submit" class="btn btn-primary btn-block">Log In</button>
+    <button type="submit" class="btn btn-primary btn-block"<?= $lockedFor > 0 ? ' disabled' : '' ?>>Log In</button>
   </form>
 </div>
 </body>

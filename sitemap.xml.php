@@ -8,7 +8,7 @@ header('Content-Type: application/xml; charset=utf-8');
 header('X-Robots-Tag: noindex');
 
 $posts = db()->query(
-    'SELECT slug, updated_at, published_at FROM posts WHERE status = "published" ORDER BY published_at DESC'
+    'SELECT slug, updated_at, published_at, featured_image, title FROM posts WHERE status = "published" ORDER BY published_at DESC'
 )->fetchAll();
 
 $cats = db()->query(
@@ -29,7 +29,8 @@ $tags = db()->query(
 
 echo '<?xml version="1.0" encoding="UTF-8"?>' . "\n";
 ?>
-<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"
+        xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">
   <url>
     <loc><?= SITE_URL ?>/</loc>
     <changefreq>daily</changefreq>
@@ -41,6 +42,12 @@ echo '<?xml version="1.0" encoding="UTF-8"?>' . "\n";
     <lastmod><?= date('Y-m-d', strtotime($mod)) ?></lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.8</priority>
+    <?php if (!empty($p['featured_image'])): ?>
+    <image:image>
+      <image:loc><?= h(media_url($p['featured_image'])) ?></image:loc>
+      <image:title><?= h($p['title']) ?></image:title>
+    </image:image>
+    <?php endif; ?>
   </url>
   <?php endforeach; ?>
   <?php foreach ($cats as $c): ?>

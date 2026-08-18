@@ -12,7 +12,7 @@ $posts = $q ? search_posts($q, $page) : [];
 $total = $q ? count_search_posts($q) : 0;
 
 $seo = [
-    'title'       => $q ? 'Search results for "' . h($q) . '"' : 'Search',
+    'title'       => $q ? 'Search results for "' . $q . '"' : 'Search',
     'description' => 'Search blog posts',
     'canonical'   => SITE_URL . '/search' . ($q ? '?q=' . urlencode($q) : ''),
     'robots'      => 'noindex, follow',

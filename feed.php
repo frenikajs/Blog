@@ -30,7 +30,7 @@ $lastBuild = !empty($posts) ? date('r', strtotime($posts[0]['published_at'])) : 
       <pubDate><?= date('r', strtotime($post['published_at'])) ?></pubDate>
       <dc:creator><?= h($post['author_name'] ?? SITE_NAME) ?></dc:creator>
       <description><?= h($post['excerpt'] ?: excerpt($post['content'])) ?></description>
-      <content:encoded><![CDATA[<?= $post['content'] ?>]]></content:encoded>
+      <content:encoded><![CDATA[<?= str_replace(']]>', ']]]]><![CDATA[>', (string)$post['content']) ?>]]></content:encoded>
     </item>
     <?php endforeach; ?>
   </channel>

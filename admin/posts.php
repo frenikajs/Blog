@@ -31,9 +31,11 @@ $countStmt->execute($params);
 $total = (int)$countStmt->fetchColumn();
 
 $params[] = $perPage; $params[] = $offset;
+// Sort by the scheduled/published date (newest first). Drafts with no date fall
+// to the bottom; created_at is the tiebreaker so ordering stays stable.
 $stmt = db()->prepare("SELECT p.*, u.display_name as author_name
     FROM posts p LEFT JOIN admin_user u ON u.id = p.author_id
-    $where ORDER BY p.created_at DESC LIMIT ? OFFSET ?");
+    $where ORDER BY p.published_at IS NULL, p.published_at DESC, p.created_at DESC LIMIT ? OFFSET ?");
 $stmt->execute($params);
 $posts = $stmt->fetchAll();
 

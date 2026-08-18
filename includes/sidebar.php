@@ -36,6 +36,24 @@
     </ul>
   </div>
 
+  <?php if (!empty($relatedPosts)): /* On a post with admin-linked related posts, show mini cards here instead of the Tags widget. */ ?>
+  <div class="widget widget-related">
+    <h3>Related Posts</h3>
+    <div class="related-cards">
+      <?php foreach ($relatedPosts as $rp):
+        $rImg = media_url(card_image_path($rp)); ?>
+        <a class="related-card" href="<?= post_url($rp) ?>">
+          <?php if ($rImg !== ''): ?>
+            <span class="related-card-thumb">
+              <img src="<?= h($rImg) ?>" alt="<?= h($rp['title']) ?>" loading="lazy">
+            </span>
+          <?php endif; ?>
+          <span class="related-card-title"><?= h($rp['title']) ?></span>
+        </a>
+      <?php endforeach; ?>
+    </div>
+  </div>
+  <?php else: ?>
   <?php $tags = get_all_tags(); $hasTags = array_filter($tags, fn($t) => $t['post_count'] > 0); ?>
   <?php if ($hasTags): ?>
   <div class="widget">
@@ -46,6 +64,7 @@
       <?php endif; endforeach; ?>
     </div>
   </div>
+  <?php endif; ?>
   <?php endif; ?>
 
 </aside>

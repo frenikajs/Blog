@@ -7,25 +7,61 @@ Options -Indexes
     Header always set Referrer-Policy "strict-origin-when-cross-origin"
     Header always set X-XSS-Protection "1; mode=block"
     Header always set Permissions-Policy "geolocation=(), microphone=(), camera=()"
+    Header always set Cross-Origin-Opener-Policy "same-origin"
+    # HSTS — HTTPS is enforced below, so tell browsers never to try plaintext.
+    Header always set Strict-Transport-Security "max-age=31536000; includeSubDomains"
 </IfModule>
 
-# Protect sensitive files
-<FilesMatch "^(config\.php|install\.php|composer\.json|\.env)$">
-    Order Allow,Deny
-    Deny from all
+# Protect sensitive files. Both the 2.4 (mod_authz_core) and the legacy 2.2
+# syntax are given so the rules still bite whichever module set is loaded — a
+# silently-ignored Deny here would expose live DB credentials.
+<FilesMatch "^(config\.php|config\.sample\.php|install\.php|composer\.json|composer\.lock|\.env.*|.*\.md|.*\.sql|.*\.log)$">
+    <IfModule mod_authz_core.c>
+        Require all denied
+    </IfModule>
+    <IfModule !mod_authz_core.c>
+        Order Allow,Deny
+        Deny from all
+    </IfModule>
 </FilesMatch>
 
-# Allow config and install from server only (override above for install)
+# Version control metadata, dotfiles and editor/OS cruft. A readable .git
+# directory hands over the entire source history, config.php included.
+<FilesMatch "^\.">
+    <IfModule mod_authz_core.c>
+        Require all denied
+    </IfModule>
+    <IfModule !mod_authz_core.c>
+        Order Allow,Deny
+        Deny from all
+    </IfModule>
+</FilesMatch>
+RedirectMatch 404 (?i)/\.(git|svn|hg|idea|vscode|env)(/|$)
+
+# Allow install from the server only (overrides the deny above). Note that
+# install.php also refuses to run once the site has an admin password.
 <Files "install.php">
-    Order Deny,Allow
-    Deny from all
-    Allow from 127.0.0.1
-    Allow from ::1
+    <IfModule mod_authz_core.c>
+        Require ip 127.0.0.1
+        Require ip ::1
+    </IfModule>
+    <IfModule !mod_authz_core.c>
+        Order Deny,Allow
+        Deny from all
+        Allow from 127.0.0.1
+        Allow from ::1
+    </IfModule>
 </Files>
+
+# Correct MIME types for modern assets
+<IfModule mod_mime.c>
+    AddType application/manifest+json webmanifest
+    AddType image/svg+xml svg
+</IfModule>
 
 # Gzip compression
 <IfModule mod_deflate.c>
-    AddOutputFilterByType DEFLATE text/html text/css text/javascript application/javascript application/json application/xml text/xml text/plain image/svg+xml
+    AddOutputFilterByType DEFLATE text/html text/css text/javascript application/javascript application/json application/manifest+json application/xml text/xml text/plain image/svg+xml
 </IfModule>
 
 # Browser caching
@@ -49,9 +85,11 @@ Options -Indexes
     # RewriteCond %{HTTP_HOST} ^www\.(.+)$ [NC]
     # RewriteRule ^ https://%1%{REQUEST_URI} [R=301,L]
 
-    # Force HTTPS (uncomment when SSL is active)
-    # RewriteCond %{HTTPS} off
-    # RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [R=301,L]
+    # Force HTTPS — SSL is active (SITE_URL is https). Redirects http→https so
+    # search engines index a single canonical protocol and cookies stay Secure.
+    RewriteCond %{HTTPS} off
+    RewriteCond %{HTTP:X-Forwarded-Proto} !https
+    RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [R=301,L]
 
     # Feed
     RewriteRule ^feed/?$              feed.php                     [L,QSA]

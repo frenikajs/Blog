@@ -2,7 +2,9 @@
 require_once __DIR__ . '/../../includes/comments.php';
 $pendingComments = count_pending_comments();
 ?>
-<nav class="admin-sidebar">
+<button class="admin-nav-toggle" type="button" aria-label="Toggle menu" aria-controls="admin-sidebar" aria-expanded="false" data-sidebar-toggle>&#9776; Menu</button>
+<div class="admin-sidebar-overlay" data-sidebar-overlay hidden></div>
+<nav class="admin-sidebar" id="admin-sidebar">
   <div class="admin-logo">
     <a href="<?= SITE_URL ?>/admin/"><?= h(SITE_NAME) ?></a>
     <small>Admin</small>

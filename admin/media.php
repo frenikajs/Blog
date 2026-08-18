@@ -11,19 +11,29 @@ $errors = [];
 // Handle upload
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && verify_csrf($_POST['csrf_token'] ?? '')) {
     if (!empty($_FILES['media_file']['name'])) {
-        $allowed = ['image/jpeg', 'image/png', 'image/gif', 'image/webp', 'image/svg+xml'];
+        // The stored extension is derived from the *sniffed* MIME type, never
+        // from the uploaded filename: a filename-derived extension would let a
+        // polyglot (a valid GIF that is also valid PHP) be written into the
+        // web-served uploads/ tree as .php and executed.
+        $allowed = [
+            'image/jpeg'    => 'jpg',
+            'image/png'     => 'png',
+            'image/gif'     => 'gif',
+            'image/webp'    => 'webp',
+            'image/svg+xml' => 'svg',
+        ];
         $finfo = new finfo(FILEINFO_MIME_TYPE);
         $mime  = $finfo->file($_FILES['media_file']['tmp_name']);
 
-        if (!in_array($mime, $allowed)) {
+        if (!isset($allowed[$mime])) {
             $errors[] = 'File type not allowed.';
         } elseif ($_FILES['media_file']['size'] > 5 * 1024 * 1024) {
             $errors[] = 'File is too large (max 5 MB).';
         } else {
-            $ext  = pathinfo($_FILES['media_file']['name'], PATHINFO_EXTENSION);
+            $ext  = $allowed[$mime];
             $dir  = UPLOADS_DIR . '/' . date('Y/m');
             if (!is_dir($dir)) mkdir($dir, 0755, true);
-            $name = bin2hex(random_bytes(8)) . '.' . strtolower($ext);
+            $name = bin2hex(random_bytes(8)) . '.' . $ext;
             $dest = $dir . '/' . $name;
             if (move_uploaded_file($_FILES['media_file']['tmp_name'], $dest)) {
                 $path = 'uploads/' . date('Y/m') . '/' . $name;

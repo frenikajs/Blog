@@ -36,6 +36,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && verify_csrf($_POST['csrf_token'] ??
         }
     }
 
+    if ($action === 'update_category') {
+        $id   = (int)($_POST['cat_id'] ?? 0);
+        $name = trim($_POST['cat_name'] ?? '');
+        $desc = trim($_POST['cat_description'] ?? '');
+        if (!$id)        { $errors[] = 'Category not found.'; }
+        elseif (!$name)  { $errors[] = 'Category name required.'; }
+        else {
+            $db->prepare('UPDATE categories SET name = ?, description = ? WHERE id = ?')
+               ->execute([$name, $desc, $id]);
+            $notice = 'Category updated.';
+        }
+    }
+
     if ($action === 'delete_category') {
         $id = (int)($_POST['cat_id'] ?? 0);
         if ($id) {
@@ -52,6 +65,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && verify_csrf($_POST['csrf_token'] ??
             $slug = slugify($name);
             $db->prepare('INSERT IGNORE INTO tags (name, slug) VALUES (?, ?)')->execute([$name, $slug]);
             $notice = 'Tag added.';
+        }
+    }
+
+    if ($action === 'update_tag') {
+        $id   = (int)($_POST['tag_id'] ?? 0);
+        $name = trim($_POST['tag_name'] ?? '');
+        if (!$id)       { $errors[] = 'Tag not found.'; }
+        elseif (!$name) { $errors[] = 'Tag name required.'; }
+        else {
+            $db->prepare('UPDATE tags SET name = ? WHERE id = ?')->execute([$name, $id]);
+            $notice = 'Tag updated.';
         }
     }
 
@@ -102,11 +126,16 @@ require __DIR__ . '/partials/head.php';
           <thead><tr><th>Name</th><th>Slug</th><th>Posts</th><th>In nav</th><th></th></tr></thead>
           <tbody>
             <?php foreach ($categories as $cat): $inNav = (int)($cat['show_in_nav'] ?? 1) === 1; ?>
-            <tr>
-              <td><?= h($cat['name']) ?></td>
-              <td><code><?= h($cat['slug']) ?></code></td>
-              <td><?= $cat['post_count'] ?></td>
-              <td>
+            <tr class="inline-row" data-edit-row>
+              <td data-label="Name">
+                <span class="inline-view"><?= h($cat['name']) ?></span>
+                <?php if (!empty($cat['description'])): ?>
+                  <small class="muted inline-view" style="display:block"><?= h($cat['description']) ?></small>
+                <?php endif; ?>
+              </td>
+              <td data-label="Slug"><code class="inline-view"><?= h($cat['slug']) ?></code></td>
+              <td data-label="Posts"><span class="inline-view"><?= $cat['post_count'] ?></span></td>
+              <td data-label="In nav" class="inline-view">
                 <form method="post" style="display:inline">
                   <input type="hidden" name="csrf_token" value="<?= csrf_token() ?>">
                   <input type="hidden" name="action" value="toggle_nav">
@@ -117,12 +146,36 @@ require __DIR__ . '/partials/head.php';
                   </button>
                 </form>
               </td>
-              <td>
-                <form method="post" style="display:inline" onsubmit="return confirm('Delete category?')">
+              <td data-label="Actions" class="inline-actions">
+                <span class="inline-view">
+                  <button type="button" class="btn-link" data-edit-toggle>Edit</button>
+                  <form method="post" style="display:inline" onsubmit="return confirm('Delete category?')">
+                    <input type="hidden" name="csrf_token" value="<?= csrf_token() ?>">
+                    <input type="hidden" name="action" value="delete_category">
+                    <input type="hidden" name="cat_id" value="<?= $cat['id'] ?>">
+                    <button type="submit" class="btn-link danger">Delete</button>
+                  </form>
+                </span>
+              </td>
+            </tr>
+            <tr class="inline-edit-row" data-edit-form hidden>
+              <td colspan="5">
+                <form method="post" class="inline-edit">
                   <input type="hidden" name="csrf_token" value="<?= csrf_token() ?>">
-                  <input type="hidden" name="action" value="delete_category">
+                  <input type="hidden" name="action" value="update_category">
                   <input type="hidden" name="cat_id" value="<?= $cat['id'] ?>">
-                  <button type="submit" class="btn-link danger">Delete</button>
+                  <div class="inline-edit-fields">
+                    <label>Name
+                      <input type="text" name="cat_name" class="form-control" value="<?= h($cat['name']) ?>" required>
+                    </label>
+                    <label>Description <small class="muted">(optional)</small>
+                      <input type="text" name="cat_description" class="form-control" value="<?= h($cat['description'] ?? '') ?>">
+                    </label>
+                  </div>
+                  <div class="inline-edit-actions">
+                    <button type="submit" class="btn btn-primary">Save</button>
+                    <button type="button" class="btn btn-secondary" data-edit-cancel>Cancel</button>
+                  </div>
                 </form>
               </td>
             </tr>
@@ -148,16 +201,37 @@ require __DIR__ . '/partials/head.php';
           <thead><tr><th>Name</th><th>Slug</th><th>Posts</th><th></th></tr></thead>
           <tbody>
             <?php foreach ($tags as $tag): ?>
-            <tr>
-              <td><?= h($tag['name']) ?></td>
-              <td><code><?= h($tag['slug']) ?></code></td>
-              <td><?= $tag['post_count'] ?></td>
-              <td>
-                <form method="post" style="display:inline" onsubmit="return confirm('Delete tag?')">
+            <tr class="inline-row" data-edit-row>
+              <td data-label="Name"><span class="inline-view"><?= h($tag['name']) ?></span></td>
+              <td data-label="Slug"><code class="inline-view"><?= h($tag['slug']) ?></code></td>
+              <td data-label="Posts"><span class="inline-view"><?= $tag['post_count'] ?></span></td>
+              <td data-label="Actions" class="inline-actions">
+                <span class="inline-view">
+                  <button type="button" class="btn-link" data-edit-toggle>Edit</button>
+                  <form method="post" style="display:inline" onsubmit="return confirm('Delete tag?')">
+                    <input type="hidden" name="csrf_token" value="<?= csrf_token() ?>">
+                    <input type="hidden" name="action" value="delete_tag">
+                    <input type="hidden" name="tag_id" value="<?= $tag['id'] ?>">
+                    <button type="submit" class="btn-link danger">Delete</button>
+                  </form>
+                </span>
+              </td>
+            </tr>
+            <tr class="inline-edit-row" data-edit-form hidden>
+              <td colspan="4">
+                <form method="post" class="inline-edit">
                   <input type="hidden" name="csrf_token" value="<?= csrf_token() ?>">
-                  <input type="hidden" name="action" value="delete_tag">
+                  <input type="hidden" name="action" value="update_tag">
                   <input type="hidden" name="tag_id" value="<?= $tag['id'] ?>">
-                  <button type="submit" class="btn-link danger">Delete</button>
+                  <div class="inline-edit-fields">
+                    <label>Name
+                      <input type="text" name="tag_name" class="form-control" value="<?= h($tag['name']) ?>" required>
+                    </label>
+                  </div>
+                  <div class="inline-edit-actions">
+                    <button type="submit" class="btn btn-primary">Save</button>
+                    <button type="button" class="btn btn-secondary" data-edit-cancel>Cancel</button>
+                  </div>
                 </form>
               </td>
             </tr>
@@ -169,5 +243,32 @@ require __DIR__ . '/partials/head.php';
 
   </main>
 </div>
+
+<script>
+(function () {
+  // Inline editing: each display row (data-edit-row) is paired with the next
+  // sibling edit row (data-edit-form). "Edit" reveals it, "Cancel" hides it.
+  document.querySelectorAll('[data-edit-toggle]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var row  = btn.closest('[data-edit-row]');
+      var form = row && row.nextElementSibling;
+      if (form && form.hasAttribute('data-edit-form')) {
+        form.hidden = false;
+        row.style.display = 'none';
+        var input = form.querySelector('input[type=text]');
+        if (input) { input.focus(); input.select(); }
+      }
+    });
+  });
+  document.querySelectorAll('[data-edit-cancel]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var form = btn.closest('[data-edit-form]');
+      var row  = form && form.previousElementSibling;
+      if (form) form.hidden = true;
+      if (row) row.style.display = '';
+    });
+  });
+})();
+</script>
 
 <?php require __DIR__ . '/partials/foot.php'; ?>

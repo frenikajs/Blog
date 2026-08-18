@@ -3,6 +3,7 @@ require_once __DIR__ . '/../config.php';
 require_once __DIR__ . '/../includes/auth.php';
 require_once __DIR__ . '/../includes/functions.php';
 require_once __DIR__ . '/../includes/comments.php';
+require_once __DIR__ . '/../includes/newsletter.php';
 require_login();
 
 $postId = isset($_GET['id']) ? (int)$_GET['id'] : 0;
@@ -23,12 +24,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $commentsOpen = !empty($_POST['comments_open']) ? 1 : 0;
         $metaTitle  = trim($_POST['meta_title'] ?? '');
         $metaDesc   = trim($_POST['meta_description'] ?? '');
+        $nlEnabled  = !empty($_POST['newsletter_enabled']) ? 1 : 0;
+        $nlGroupId  = trim($_POST['newsletter_group_id'] ?? '');
+        $nlTitle    = trim($_POST['newsletter_title'] ?? '');
+        $nlDesc     = trim($_POST['newsletter_description'] ?? '');
+        // Only accept a group id that is actually configured in config.php.
+        if ($nlGroupId !== '' && !mailerlite_is_valid_group($nlGroupId)) $nlGroupId = '';
+        // The box is meaningless without a group; treat "on but no group" as off.
+        if ($nlGroupId === '') $nlEnabled = 0;
         $catIds     = array_map('intval', $_POST['categories'] ?? []);
         $newCats    = array_filter(array_map('trim', $_POST['new_categories'] ?? []));
         $tagsRaw    = trim($_POST['tags'] ?? '');
         $customSlug = trim($_POST['slug'] ?? '');
         $publishRaw = trim($_POST['publish_at'] ?? '');
         $imageUrl   = trim($_POST['featured_image_url'] ?? '');
+        $thumbUrl   = trim($_POST['thumbnail_image_url'] ?? '');
+        $relatedIds = array_values(array_unique(array_filter(array_map('intval', $_POST['related_posts'] ?? []))));
 
         if (!$title) $errors[] = 'Title is required.';
 
@@ -70,6 +81,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $featuredImage = $imageUrl;
             }
 
+            // Thumbnail image (separate, smaller crop shown on listing cards) —
+            // handled exactly like the featured image: an upload wins, else an
+            // imported/absolute URL is stored as-is.
+            $thumbnailImage = $post['thumbnail_image'] ?? null;
+            if (!empty($_FILES['thumbnail_image']['name'])) {
+                $uploadedThumb = handle_image_upload('thumbnail_image');
+                if ($uploadedThumb) $thumbnailImage = $uploadedThumb;
+            } elseif ($thumbUrl !== '' && preg_match('#^https?://#i', $thumbUrl)) {
+                $thumbnailImage = $thumbUrl;
+            }
+
             $db = db();
 
             if ($postId && $post) {
@@ -91,10 +113,30 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $postId = (int)$db->lastInsertId();
             }
 
+            // Thumbnail image (column added by migrate.php)
+            if (post_supports_thumbnail()) {
+                $db->prepare('UPDATE posts SET thumbnail_image = ? WHERE id = ?')
+                   ->execute([$thumbnailImage, $postId]);
+            }
+
             // Per-post comments toggle (column added by migrate.php)
             if (post_supports_comments_open()) {
                 $db->prepare('UPDATE posts SET comments_open = ? WHERE id = ?')
                    ->execute([$commentsOpen, $postId]);
+            }
+
+            // Per-post MailerLite newsletter box (columns added by migrate.php)
+            if (post_supports_newsletter()) {
+                $db->prepare(
+                    'UPDATE posts SET newsletter_enabled = ?, newsletter_group_id = ?,
+                     newsletter_title = ?, newsletter_description = ? WHERE id = ?'
+                )->execute([
+                    $nlEnabled,
+                    $nlGroupId !== '' ? $nlGroupId : null,
+                    $nlTitle !== '' ? $nlTitle : null,
+                    $nlDesc !== '' ? $nlDesc : null,
+                    $postId,
+                ]);
             }
 
             // Sync categories
@@ -138,6 +180,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
             }
 
+            // Sync related posts (admin-linked). Table added by migrate.php.
+            if (post_related_table_exists()) {
+                $db->prepare('DELETE FROM post_related WHERE post_id = ?')->execute([$postId]);
+                foreach ($relatedIds as $rid) {
+                    if ($rid > 0 && $rid !== $postId) {
+                        $db->prepare('INSERT IGNORE INTO post_related (post_id, related_post_id) VALUES (?, ?)')
+                           ->execute([$postId, $rid]);
+                    }
+                }
+            }
+
             header('Location: ' . SITE_URL . '/admin/posts.php?saved=1');
             exit;
         }
@@ -146,9 +199,26 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
 $allCategories = get_all_categories();
 $postCatIds    = $post ? array_column($post['categories'] ?? [], 'id') : [];
+
+$thumbnailSupported = post_supports_thumbnail();
+
+// Related-posts picker: every other post to choose from, plus the ids already linked.
+$relatedSupported = post_related_table_exists();
+$linkablePosts    = $relatedSupported
+    ? db()->query('SELECT id, title, status FROM posts ORDER BY created_at DESC')->fetchAll()
+    : [];
+$postRelatedIds   = ($relatedSupported && $postId) ? get_related_post_ids($postId) : [];
 $postTagsStr   = $post ? implode(', ', array_column($post['tags'] ?? [], 'name')) : '';
 $postStatus    = $post['status'] ?? 'draft';
 $publishValue  = !empty($post['published_at']) ? date('Y-m-d\TH:i', strtotime($post['published_at'])) : '';
+
+// MailerLite newsletter box state
+$nlGroups      = mailerlite_groups();
+$nlSupported   = post_supports_newsletter();
+$nlPostEnabled = (int)($post['newsletter_enabled'] ?? 0) === 1;
+$nlPostGroup   = (string)($post['newsletter_group_id'] ?? '');
+$nlPostTitle   = (string)($post['newsletter_title'] ?? '');
+$nlPostDesc    = (string)($post['newsletter_description'] ?? '');
 
 $pageTitle = $postId ? 'Edit Post' : 'New Post';
 
@@ -257,6 +327,16 @@ function updateCounter(inputId, counterId, max) {
 updateCounter("meta_title", "meta-title-count", 60);
 updateCounter("meta_description", "meta-desc-count", 160);
 
+// Show/hide the newsletter fields with the enable toggle
+(function(){
+  var toggle = document.getElementById("newsletter_enabled");
+  var fields = document.getElementById("newsletter-fields");
+  if (!toggle || !fields) return;
+  function sync(){ fields.style.display = toggle.checked ? "" : "none"; }
+  toggle.addEventListener("change", sync);
+  sync();
+})();
+
 // ---- Import Post ----
 (function(){
   var modal     = document.getElementById("import-modal");
@@ -343,6 +423,13 @@ updateCounter("meta_description", "meta-desc-count", 160);
       if (prev) { prev.src = url; prev.style.display = ""; }
     }
 
+    if (data.thumbnail_image) {
+      var turl = String(data.thumbnail_image).trim();
+      setVal("thumbnail_image_url", turl);
+      var tprev = document.getElementById("thumbnail-preview");
+      if (tprev) { tprev.src = turl; tprev.style.display = ""; }
+    }
+
     var cats = data.categories || [];
     if (!Array.isArray(cats)) cats = [cats];
     var list = document.getElementById("category-list");
@@ -387,6 +474,47 @@ updateCounter("meta_description", "meta-desc-count", 160);
     closeModal();
   });
 })();
+
+// ---- Preview (opens the current form, unsaved, in the public theme) ----
+(function(){
+  var btn  = document.getElementById("preview-open");
+  var form = document.querySelector(".post-edit-form");
+  if (!btn || !form) return;
+  btn.addEventListener("click", function(){
+    if (window.tinymce) tinymce.triggerSave();
+    var oldAction = form.getAttribute("action");
+    var oldTarget = form.getAttribute("target");
+    form.setAttribute("action", "' . SITE_URL . '/admin/preview.php");
+    form.setAttribute("target", "_blank");
+    form.submit();
+    if (oldAction === null) form.removeAttribute("action"); else form.setAttribute("action", oldAction);
+    if (oldTarget === null) form.removeAttribute("target"); else form.setAttribute("target", oldTarget);
+  });
+})();
+
+// ---- Copy URL ----
+(function(){
+  var btn = document.getElementById("copy-url");
+  if (!btn) return;
+  var original = btn.innerHTML;
+  btn.addEventListener("click", function(){
+    var url = btn.getAttribute("data-url");
+    function done(){
+      btn.innerHTML = "✓ Copied!";
+      setTimeout(function(){ btn.innerHTML = original; }, 1800);
+    }
+    function fallback(){
+      var t = document.createElement("textarea");
+      t.value = url; t.style.position = "fixed"; t.style.opacity = "0";
+      document.body.appendChild(t); t.select();
+      try { document.execCommand("copy"); done(); } catch (e) {}
+      document.body.removeChild(t);
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(url).then(done).catch(fallback);
+    } else { fallback(); }
+  });
+})();
 </script>
 ';
 
@@ -401,6 +529,11 @@ require __DIR__ . '/partials/head.php';
       <h1><?= $pageTitle ?></h1>
       <div class="admin-header-actions">
         <button type="button" class="btn btn-secondary" id="import-open">⬇ Import Post</button>
+        <button type="button" class="btn btn-secondary" id="preview-open">👁 Preview</button>
+        <?php if ($postId && !empty($post['slug'])): ?>
+          <button type="button" class="btn btn-secondary" id="copy-url"
+                  data-url="<?= h(SITE_URL . '/' . $post['slug']) ?>">🔗 Copy URL</button>
+        <?php endif; ?>
         <?php if ($postId && ($post['status'] ?? '') === 'published'): ?>
           <a href="<?= SITE_URL . '/' . h($post['slug']) ?>" target="_blank" class="btn btn-secondary">View Post</a>
         <?php endif; ?>
@@ -517,8 +650,70 @@ require __DIR__ . '/partials/head.php';
             <input type="hidden" name="featured_image_url" id="featured_image_url"
                    value="<?= h(($post['featured_image'] ?? '') && preg_match('#^https?://#i', $post['featured_image']) ? $post['featured_image'] : '') ?>">
             <input type="file" name="featured_image" accept="image/*" class="form-control">
+            <small class="muted"><strong>Recommended: 1200 × 630 px</strong> (landscape). Shown at the top of the post.</small>
             <small class="muted">Upload a file, or import sets an image URL automatically.</small>
           </div>
+
+          <!-- Thumbnail image (shown on the homepage / listing cards) -->
+          <?php if ($thumbnailSupported): ?>
+          <div class="meta-box">
+            <h3 class="meta-box-title">Thumbnail Image</h3>
+            <img src="<?= h(media_url($post['thumbnail_image'] ?? '')) ?>" alt="" class="featured-preview"
+                 id="thumbnail-preview" style="<?= empty($post['thumbnail_image']) ? 'display:none' : '' ?>">
+            <input type="hidden" name="thumbnail_image_url" id="thumbnail_image_url"
+                   value="<?= h(($post['thumbnail_image'] ?? '') && preg_match('#^https?://#i', $post['thumbnail_image'] ?? '') ? $post['thumbnail_image'] : '') ?>">
+            <input type="file" name="thumbnail_image" accept="image/*" class="form-control">
+            <small class="muted"><strong>Recommended: 800 × 450 px</strong> (16:9). Shown on the homepage &amp; listing cards.</small>
+            <small class="muted">Leave blank to reuse the featured image on cards.</small>
+          </div>
+          <?php endif; ?>
+
+          <!-- Mailing List (MailerLite) -->
+          <?php if ($nlSupported): ?>
+          <div class="meta-box">
+            <h3 class="meta-box-title">Mailing List</h3>
+            <?php if (!$nlGroups): ?>
+              <p class="muted" style="margin:0">
+                No MailerLite groups are configured. Add your API key and group IDs to
+                <code>config.php</code> to enable the per-post signup box.
+              </p>
+            <?php else: ?>
+            <div class="form-group">
+              <label class="checkbox-item">
+                <input type="checkbox" name="newsletter_enabled" id="newsletter_enabled" value="1"
+                       <?= $nlPostEnabled ? 'checked' : '' ?>>
+                ✉ Show a "Join the mailing list" section on this post
+              </label>
+            </div>
+            <div id="newsletter-fields" style="<?= $nlPostEnabled ? '' : 'display:none' ?>">
+              <div class="form-group">
+                <label for="newsletter_group_id">Group <span class="required">*</span></label>
+                <select id="newsletter_group_id" name="newsletter_group_id" class="form-control">
+                  <option value="">— Select a group —</option>
+                  <?php foreach ($nlGroups as $gid => $label): ?>
+                  <option value="<?= h($gid) ?>" <?= $nlPostGroup === (string)$gid ? 'selected' : '' ?>>
+                    <?= h($label) ?>
+                  </option>
+                  <?php endforeach; ?>
+                </select>
+                <small class="muted">Subscribers from this post are added to the selected group.</small>
+              </div>
+              <div class="form-group">
+                <label for="newsletter_title">Section title</label>
+                <input id="newsletter_title" type="text" name="newsletter_title" class="form-control"
+                       value="<?= h($nlPostTitle) ?>" maxlength="200"
+                       placeholder="Join the mailing list">
+              </div>
+              <div class="form-group">
+                <label for="newsletter_description">Section description</label>
+                <textarea id="newsletter_description" name="newsletter_description" class="form-control"
+                          rows="3" maxlength="500"
+                          placeholder="Subscribe to get updates related to this post…"><?= h($nlPostDesc) ?></textarea>
+              </div>
+            </div>
+            <?php endif; ?>
+          </div>
+          <?php endif; ?>
 
           <!-- Categories -->
           <div class="meta-box">
@@ -544,6 +739,28 @@ require __DIR__ . '/partials/head.php';
                    placeholder="tag1, tag2, tag3">
             <small class="muted">Comma-separated</small>
           </div>
+
+          <!-- Related Posts -->
+          <?php if ($relatedSupported): ?>
+          <div class="meta-box">
+            <h3 class="meta-box-title">Related Posts</h3>
+            <?php
+              $otherPosts = array_filter($linkablePosts, fn($lp) => (int)$lp['id'] !== $postId);
+            ?>
+            <?php if (!$otherPosts): ?>
+              <p class="muted" style="margin:0">No other posts to link yet.</p>
+            <?php else: ?>
+              <select name="related_posts[]" id="related_posts" class="form-control related-select" multiple size="8">
+                <?php foreach ($otherPosts as $lp): ?>
+                  <option value="<?= (int)$lp['id'] ?>" <?= in_array((int)$lp['id'], $postRelatedIds, true) ? 'selected' : '' ?>>
+                    <?= h($lp['title']) ?><?= $lp['status'] !== 'published' ? ' — ' . h($lp['status']) : '' ?>
+                  </option>
+                <?php endforeach; ?>
+              </select>
+              <small class="muted">Ctrl / ⌘-click to select several. Linked posts show as cards beside the post; leave empty to hide the section.</small>
+            <?php endif; ?>
+          </div>
+          <?php endif; ?>
 
         </div><!-- .post-edit-sidebar -->
       </div><!-- .post-edit-layout -->

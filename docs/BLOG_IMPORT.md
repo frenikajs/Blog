@@ -36,11 +36,16 @@ JSON — no markdown fences, no commentary, no surrounding text.
 | `featured` | boolean | No | `true` highlights the post in the homepage **Featured** section. Default `false`. |
 | `categories` | array of strings | No | Category names, e.g. `["Creativity", "Lifestyle"]`. Matched to existing categories by name (case-insensitive); any that don't exist are **created** on save. |
 | `tags` | array of strings | No | Tag names, e.g. `["joy", "branding"]`. Created automatically if new. |
-| `featured_image` | string (URL) | No | An **absolute, publicly reachable** image URL (`https://…`). Used for the listing thumbnail, the post hero image, and the Open Graph / Twitter / structured-data image. |
+| `featured_image` | string (URL) | No | An **absolute, publicly reachable** image URL (`https://…`). Used as the post's hero image and the Open Graph / Twitter / structured-data image, and as the listing-card thumbnail when `thumbnail_image` is not set. |
+| `thumbnail_image` | string (URL) | No | An **absolute, publicly reachable** image URL used only for homepage/archive listing cards, when you want a different crop than the hero image. Falls back to `featured_image` if omitted. |
 | `meta_title` | string | No | SEO `<title>` override. Aim for ≤ 60 characters. Falls back to `title`. |
 | `meta_description` | string | No | SEO meta description. Aim for ≤ 160 characters. Falls back to the excerpt. |
 
 Unknown fields are ignored, so extra keys are harmless — but prefer to emit only the fields above.
+
+Note: importing only fills the editor form — it never sets categories/tags that don't already
+exist until the human clicks **Save Post**, and it never touches the newsletter signup box,
+comments toggle, or related-posts links. Those are reviewed and set manually after import.
 
 ---
 

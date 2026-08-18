@@ -1,0 +1,19 @@
+{
+  "name": "Frenika Devon",
+  "short_name": "Frenika Devon",
+  "description": "All Things FreniDevon",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#ffffff",
+  "theme_color": "#ff4fb8",
+  "icons": [
+    {
+      "src": "/images/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

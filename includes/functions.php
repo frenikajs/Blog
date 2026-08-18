@@ -111,7 +111,10 @@ function get_post_by_id(int $id): ?array {
 // ── Categories & Tags ──────────────────────────────────────────────────────
 
 function get_all_categories(): array {
-    return db()->query('SELECT c.*, COUNT(pc.post_id) as post_count
+    // Count only *published* posts (COUNT(p.id), not COUNT(pc.post_id)) so a
+    // category attached solely to draft/scheduled posts reports post_count 0 and
+    // stays hidden from the nav and sidebar until one of its posts goes live.
+    return db()->query('SELECT c.*, COUNT(p.id) as post_count
                         FROM categories c
                         LEFT JOIN post_categories pc ON pc.category_id = c.id
                         LEFT JOIN posts p ON p.id = pc.post_id AND p.status = "published"
@@ -262,6 +265,85 @@ function get_recent_posts(int $limit = 5): array {
     return $stmt->fetchAll();
 }
 
+// Whether the posts table has the thumbnail_image column (added by migrate.php).
+// Thumbnails are the smaller, differently-cropped image shown on listing cards.
+function post_supports_thumbnail(): bool {
+    static $ok = null;
+    if ($ok === null) {
+        try {
+            $stmt = db()->query(
+                "SELECT COUNT(*) FROM information_schema.COLUMNS
+                 WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'posts' AND COLUMN_NAME = 'thumbnail_image'"
+            );
+            $ok = (int)$stmt->fetchColumn() > 0;
+        } catch (PDOException $e) {
+            $ok = false;
+        }
+    }
+    return $ok;
+}
+
+// The image to show on listing cards (homepage/archives): the dedicated
+// thumbnail if one was set, otherwise the featured image. Returns the raw stored
+// reference (relative path or absolute URL) — pass through media_url() to render.
+function card_image_path(array $post): string {
+    $thumb = trim((string)($post['thumbnail_image'] ?? ''));
+    if ($thumb !== '') return $thumb;
+    return trim((string)($post['featured_image'] ?? ''));
+}
+
+// Whether the post_related link table exists (added by migrate.php).
+function post_related_table_exists(): bool {
+    static $exists = null;
+    if ($exists === null) {
+        try {
+            $stmt = db()->query(
+                "SELECT COUNT(*) FROM information_schema.TABLES
+                 WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'post_related'"
+            );
+            $exists = (int)$stmt->fetchColumn() > 0;
+        } catch (PDOException $e) {
+            $exists = false;
+        }
+    }
+    return $exists;
+}
+
+// IDs of the posts an admin has linked as "related" to $postId (any status),
+// used to pre-select the editor's Related Posts picker.
+function get_related_post_ids(int $postId): array {
+    if (!post_related_table_exists()) return [];
+    try {
+        $stmt = db()->prepare('SELECT related_post_id FROM post_related WHERE post_id = ? ORDER BY related_post_id ASC');
+        $stmt->execute([$postId]);
+        return array_map('intval', $stmt->fetchAll(PDO::FETCH_COLUMN));
+    } catch (PDOException $e) {
+        return [];
+    }
+}
+
+// Published posts an admin linked as "related" to $postId, for the mini cards
+// beside a post. Returns empty (so the section hides) when nothing is linked or
+// the feature isn't migrated yet.
+function get_related_posts(int $postId, int $limit = 6): array {
+    if (!post_related_table_exists()) return [];
+    $cols = 'p.id, p.title, p.slug, p.featured_image' . (post_supports_thumbnail() ? ', p.thumbnail_image' : '');
+    try {
+        $stmt = db()->prepare(
+            "SELECT $cols
+             FROM post_related pr
+             JOIN posts p ON p.id = pr.related_post_id
+             WHERE pr.post_id = ? AND p.status = 'published'
+             ORDER BY p.published_at DESC
+             LIMIT ?"
+        );
+        $stmt->execute([$postId, $limit]);
+        return $stmt->fetchAll();
+    } catch (PDOException $e) {
+        return [];
+    }
+}
+
 // ── Featured posts ─────────────────────────────────────────────────────────
 
 function get_featured_posts(int $limit = 3): array {
@@ -319,6 +401,46 @@ function increment_post_views(int $postId): void {
         db()->prepare('UPDATE posts SET views = views + 1 WHERE id = ?')->execute([$postId]);
     } catch (PDOException $e) {
         // `views` column missing (un-migrated DB) — skip counting.
+    }
+}
+
+// ── Like counter ───────────────────────────────────────────────────────────
+
+// Whether the current session has already liked a post. Uses the named
+// 'blog_session' so it shares state with the view counter / CSRF token.
+function has_liked_post(int $postId): bool {
+    if (session_status() === PHP_SESSION_NONE) {
+        if (function_exists('start_session')) start_session(); else @session_start();
+    }
+    $liked = $_SESSION['liked_posts'] ?? [];
+    return in_array($postId, $liked, true);
+}
+
+// Register a like for a post, deduped once per session. Returns the resulting
+// state: ['ok' => bool, 'liked' => bool, 'likes' => int]. Toggles: a second
+// click from the same session removes the like.
+function toggle_post_like(int $postId): array {
+    if (session_status() === PHP_SESSION_NONE) {
+        if (function_exists('start_session')) start_session(); else @session_start();
+    }
+    $liked = $_SESSION['liked_posts'] ?? [];
+    $already = in_array($postId, $liked, true);
+
+    try {
+        if ($already) {
+            db()->prepare('UPDATE posts SET likes = GREATEST(likes - 1, 0) WHERE id = ?')->execute([$postId]);
+            $liked = array_values(array_diff($liked, [$postId]));
+        } else {
+            db()->prepare('UPDATE posts SET likes = likes + 1 WHERE id = ?')->execute([$postId]);
+            $liked[] = $postId;
+        }
+        $_SESSION['liked_posts'] = $liked;
+        $stmt = db()->prepare('SELECT likes FROM posts WHERE id = ?');
+        $stmt->execute([$postId]);
+        return ['ok' => true, 'liked' => !$already, 'likes' => (int)$stmt->fetchColumn()];
+    } catch (PDOException $e) {
+        // `likes` column missing (un-migrated DB) — report failure gracefully.
+        return ['ok' => false, 'liked' => $already, 'likes' => 0];
     }
 }
 
@@ -431,4 +553,9 @@ function handle_image_upload(string $inputName): ?string {
 function reading_time(string $html): int {
     $words = str_word_count(wp_strip_all_tags($html));
     return max(1, (int)ceil($words / 200));
+}
+
+// Number of words in a post body (tags stripped). Shown at the foot of a post.
+function word_count(string $html): int {
+    return str_word_count(wp_strip_all_tags($html));
 }

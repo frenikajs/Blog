@@ -11,6 +11,54 @@ $step    = $_POST['step'] ?? 'form';
 $errors  = [];
 $success = false;
 
+/**
+ * Has this site already been installed? Re-running the installer resets the
+ * admin account and password, so once an admin_password exists the installer
+ * refuses to run. .htaccess already limits this file to localhost; this is the
+ * in-app guard for when that restriction is missing, mis-deployed, or the
+ * attacker is another tenant on the same host.
+ *
+ * To deliberately re-install, drop the `settings` table (or the admin_password
+ * row) first.
+ */
+function already_installed(): bool {
+    try {
+        $pdo = new PDO(
+            sprintf('mysql:host=%s;dbname=%s;charset=utf8mb4', DB_HOST, DB_NAME),
+            DB_USER, DB_PASS,
+            [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]
+        );
+        $stmt = $pdo->query("SELECT COUNT(*) FROM information_schema.TABLES
+                             WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'settings'");
+        if ((int)$stmt->fetchColumn() === 0) return false;
+        $stmt = $pdo->query("SELECT COUNT(*) FROM settings
+                             WHERE name = 'admin_password' AND password_hash IS NOT NULL");
+        return (int)$stmt->fetchColumn() > 0;
+    } catch (PDOException $e) {
+        // Can't reach the database — nothing to protect, let the form report it.
+        return false;
+    }
+}
+
+$installed = already_installed();
+
+if ($installed) {
+    http_response_code(403);
+    ?>
+    <!DOCTYPE html>
+    <html lang="en"><head><meta charset="UTF-8"><title>Already installed</title>
+    <meta name="robots" content="noindex"></head>
+    <body style="font-family:system-ui,sans-serif;max-width:38rem;margin:4rem auto;padding:0 1rem">
+      <h1>Already installed</h1>
+      <p>This blog has already been set up, so the installer is disabled — re-running
+         it would reset the admin account and password.</p>
+      <p>Delete <code>install.php</code> from the server, and manage the site from
+         the <a href="<?= htmlspecialchars(SITE_URL, ENT_QUOTES, 'UTF-8') ?>/admin/">admin area</a>.</p>
+    </body></html>
+    <?php
+    exit;
+}
+
 if ($step === 'install' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     $adminPassword = trim($_POST['admin_password'] ?? '');
     $adminName     = trim($_POST['admin_name'] ?? 'Admin');
@@ -65,10 +113,16 @@ if ($step === 'install' && $_SERVER['REQUEST_METHOD'] === 'POST') {
                     content LONGTEXT,
                     excerpt TEXT,
                     featured_image VARCHAR(500),
+                    thumbnail_image VARCHAR(500),
                     status ENUM('draft','published','scheduled') DEFAULT 'draft',
                     featured TINYINT(1) NOT NULL DEFAULT 0,
                     comments_open TINYINT(1) NOT NULL DEFAULT 1,
                     views INT UNSIGNED NOT NULL DEFAULT 0,
+                    likes INT UNSIGNED NOT NULL DEFAULT 0,
+                    newsletter_enabled TINYINT(1) NOT NULL DEFAULT 0,
+                    newsletter_group_id VARCHAR(64) NULL DEFAULT NULL,
+                    newsletter_title VARCHAR(200) NULL DEFAULT NULL,
+                    newsletter_description VARCHAR(500) NULL DEFAULT NULL,
                     meta_title VARCHAR(200),
                     meta_description VARCHAR(500),
                     published_at DATETIME,
@@ -90,6 +144,12 @@ if ($step === 'install' && $_SERVER['REQUEST_METHOD'] === 'POST') {
                     post_id INT UNSIGNED NOT NULL,
                     tag_id INT UNSIGNED NOT NULL,
                     PRIMARY KEY (post_id, tag_id)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+                CREATE TABLE IF NOT EXISTS post_related (
+                    post_id INT UNSIGNED NOT NULL,
+                    related_post_id INT UNSIGNED NOT NULL,
+                    PRIMARY KEY (post_id, related_post_id)
                 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
                 CREATE TABLE IF NOT EXISTS media (

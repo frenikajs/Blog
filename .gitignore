@@ -1,0 +1,27 @@
+# ── Secrets & live configuration ─────────────────────────────
+# config.php holds live DB credentials and SECRET_KEY. Never commit it.
+# Copy config.sample.php → config.php on each environment and fill it in.
+config.php
+.env
+.env.*
+
+# ── User-generated content ───────────────────────────────────
+# Keep the uploads/ folder in the repo, but ignore anything uploaded into it.
+uploads/*
+!uploads/.gitkeep
+# …but the hardening rules that stop uploads being executed must ship.
+!uploads/.htaccess
+
+# ── OS / editor cruft ────────────────────────────────────────
+.DS_Store
+Thumbs.db
+desktop.ini
+*.swp
+*~
+.idea/
+.vscode/
+
+# ── Logs ─────────────────────────────────────────────────────
+*.log
+error_log
+php_errorlog

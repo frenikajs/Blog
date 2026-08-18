@@ -38,11 +38,13 @@ $pageDesc  = get_setting('site_description', SITE_DESCRIPTION);
 $canonical = SITE_URL;
 
 if ($currentCat) {
-    $pageTitle = h($currentCat['name']);
-    $pageDesc  = 'Posts in category: ' . $currentCat['name'];
+    // Raw (un-escaped) values — render_seo_head() escapes them once.
+    $pageTitle = $currentCat['name'];
+    $pageDesc  = !empty($currentCat['description']) ? $currentCat['description'] : 'Posts in category: ' . $currentCat['name'];
     $canonical = SITE_URL . '/category/' . $currentCat['slug'];
 } elseif ($currentTag) {
-    $pageTitle = 'Tag: ' . h($currentTag['name']);
+    $pageTitle = 'Tag: ' . $currentTag['name'];
+    $pageDesc  = 'Posts tagged: ' . $currentTag['name'];
     $canonical = SITE_URL . '/tag/' . $currentTag['slug'];
 }
 
@@ -50,7 +52,30 @@ $seo = [
     'title'       => $pageTitle,
     'description' => $pageDesc,
     'canonical'   => $canonical . ($page > 1 ? '?page=' . $page : ''),
+    'og_type'     => 'website',
 ];
+
+// rel=prev/next help search engines understand paginated archives.
+$totalPages = (int)ceil($total / POSTS_PER_PAGE);
+$extra_head = '';
+
+// Homepage (page 1, no archive filter): emit WebSite + Organization JSON-LD for
+// the sitelinks search box and knowledge-panel signals.
+if ($isHome && $page === 1) {
+    ob_start();
+    render_website_jsonld();
+    render_organization_jsonld();
+    $extra_head .= ob_get_clean();
+}
+
+$sep = str_contains($canonical, '?') ? '&' : '?';
+if ($page > 1) {
+    $prev = $page - 1;
+    $extra_head .= '<link rel="prev" href="' . h($canonical . ($prev > 1 ? $sep . 'page=' . $prev : '')) . '">' . "\n";
+}
+if ($page < $totalPages) {
+    $extra_head .= '<link rel="next" href="' . h($canonical . $sep . 'page=' . ($page + 1)) . '">' . "\n";
+}
 
 require __DIR__ . '/themes/default/header.php';
 ?>
@@ -75,11 +100,11 @@ require __DIR__ . '/themes/default/header.php';
       <section class="featured-section" aria-label="Featured posts">
         <h2 class="section-eyebrow">★ Featured</h2>
         <div class="featured-grid">
-          <?php foreach ($featured as $fp): $fcats = get_post_categories($fp['id']); ?>
+          <?php foreach ($featured as $fp): $fcats = get_post_categories($fp['id']); $fImg = card_image_path($fp); ?>
           <article class="featured-card">
-            <?php if (!empty($fp['featured_image'])): ?>
+            <?php if ($fImg !== ''): ?>
             <a class="featured-card-image" href="<?= post_url($fp) ?>">
-              <img src="<?= h(media_url($fp['featured_image'])) ?>" alt="<?= h($fp['title']) ?>" loading="lazy">
+              <img src="<?= h(media_url($fImg)) ?>" alt="<?= h($fp['title']) ?>" loading="lazy">
             </a>
             <?php endif; ?>
             <div class="featured-card-body">
@@ -111,12 +136,13 @@ require __DIR__ . '/themes/default/header.php';
           if (in_array($post['id'], $featuredIds)) continue;
           $cats = get_post_categories($post['id']);
           $tags = get_post_tags($post['id']);
+          $cImg = card_image_path($post);
         ?>
         <article class="post-card">
-          <?php if (!empty($post['featured_image'])): ?>
+          <?php if ($cImg !== ''): ?>
           <div class="post-card-image">
             <a href="<?= post_url($post) ?>">
-              <img src="<?= h(media_url($post['featured_image'])) ?>"
+              <img src="<?= h(media_url($cImg)) ?>"
                    alt="<?= h($post['title']) ?>"
                    loading="lazy" width="800" height="450">
             </a>

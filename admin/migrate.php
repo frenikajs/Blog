@@ -131,6 +131,52 @@ try {
         $log[] = ['done', 'Added column `show_in_nav` (navigation menu control enabled).'];
     }
 
+    // 9. newsletter columns on posts (per-post MailerLite signup box)
+    $newsletterCols = [
+        'newsletter_enabled'     => "ADD COLUMN newsletter_enabled TINYINT(1) NOT NULL DEFAULT 0 AFTER views",
+        'newsletter_group_id'    => "ADD COLUMN newsletter_group_id VARCHAR(64) NULL DEFAULT NULL AFTER newsletter_enabled",
+        'newsletter_title'       => "ADD COLUMN newsletter_title VARCHAR(200) NULL DEFAULT NULL AFTER newsletter_group_id",
+        'newsletter_description' => "ADD COLUMN newsletter_description VARCHAR(500) NULL DEFAULT NULL AFTER newsletter_title",
+    ];
+    foreach ($newsletterCols as $col => $ddl) {
+        if (column_exists($db, 'posts', $col)) {
+            $log[] = ['ok', "Column `$col` already present — skipped."];
+        } else {
+            $db->exec("ALTER TABLE posts $ddl");
+            $log[] = ['done', "Added column `$col`."];
+        }
+    }
+
+    // 10. likes column on posts (post like button)
+    if (column_exists($db, 'posts', 'likes')) {
+        $log[] = ['ok', 'Column `likes` already present — skipped.'];
+    } else {
+        $db->exec("ALTER TABLE posts ADD COLUMN likes INT UNSIGNED NOT NULL DEFAULT 0 AFTER views");
+        $log[] = ['done', 'Added column `likes` (post likes enabled).'];
+    }
+
+    // 11. thumbnail_image column on posts (separate homepage/card image)
+    if (column_exists($db, 'posts', 'thumbnail_image')) {
+        $log[] = ['ok', 'Column `thumbnail_image` already present — skipped.'];
+    } else {
+        $db->exec("ALTER TABLE posts ADD COLUMN thumbnail_image VARCHAR(500) NULL DEFAULT NULL AFTER featured_image");
+        $log[] = ['done', 'Added column `thumbnail_image` (separate homepage thumbnail enabled).'];
+    }
+
+    // 12. post_related table (admin-linked related posts)
+    if (table_exists($db, 'post_related')) {
+        $log[] = ['ok', 'Table `post_related` already present — skipped.'];
+    } else {
+        $db->exec("
+            CREATE TABLE post_related (
+                post_id INT UNSIGNED NOT NULL,
+                related_post_id INT UNSIGNED NOT NULL,
+                PRIMARY KEY (post_id, related_post_id)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+        ");
+        $log[] = ['done', 'Created table `post_related` (related posts enabled).'];
+    }
+
     $log[] = ['done', 'Migration complete. Your database is up to date.'];
 } catch (PDOException $e) {
     $log[] = ['error', 'Database error: ' . $e->getMessage()];

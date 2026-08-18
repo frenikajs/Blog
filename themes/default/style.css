@@ -96,6 +96,8 @@ h1, h2, h3, h4 { line-height: 1.15; font-weight: 900; letter-spacing: -.01em; }
 }
 .site-title:hover { color: var(--pink); }
 .site-tagline { font-size: .8rem; color: var(--color-muted); margin-top: 2px; font-weight: 600; }
+.site-brand-link { display: inline-flex; align-items: center; text-decoration: none; }
+.site-logo { display: block; height: 52px; width: auto; max-width: 100%; }
 
 /* ── Nav ─────────────────────────────────────────────────── */
 .site-nav ul { display: flex; list-style: none; gap: .25rem; align-items: center; flex-wrap: wrap; }
@@ -294,6 +296,81 @@ h1, h2, h3, h4 { line-height: 1.15; font-weight: 900; letter-spacing: -.01em; }
 
 .post-tags { margin-top: 1.75rem; display: flex; gap: .5rem; flex-wrap: wrap; align-items: center; }
 .post-tags strong { font-size: .85rem; color: var(--color-muted); }
+.post-wordcount { margin-top: 1.5rem; font-size: .85rem; font-weight: 700; color: var(--color-muted); }
+
+/* ── Post engagement (share + like) ──────────────────────── */
+.post-engagement {
+  margin-top: 2rem;
+  padding-top: 1.5rem;
+  border-top: 1px solid var(--color-border);
+}
+.share-heading {
+  font-size: .95rem;
+  font-weight: 900;
+  color: var(--purple);
+  margin-bottom: .9rem;
+}
+
+/* Round, coloured social icons */
+.share-icons { display: flex; flex-wrap: wrap; gap: .65rem; margin-bottom: 1.1rem; }
+.share-circle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  color: #fff;
+  transition: transform .12s, filter .12s, box-shadow .12s;
+}
+.share-circle svg { width: 20px; height: 20px; display: block; }
+.share-circle:hover { transform: translateY(-2px); filter: brightness(1.06); box-shadow: 0 6px 14px rgba(36,17,47,.2); text-decoration: none; }
+.sc-x        { background: #000000; }
+.sc-facebook { background: #1877f2; }
+.sc-whatsapp { background: #25d366; }
+.sc-linkedin { background: #0a66c2; }
+.sc-sms      { background: var(--teal); }
+.sc-email    { background: var(--orange); }
+
+/* Outlined pill action buttons (Copy link + Like) */
+.engagement-actions { display: flex; flex-wrap: wrap; gap: .6rem; }
+.pill-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: .45rem;
+  padding: .5rem 1.1rem;
+  border: 1.5px solid var(--color-border);
+  border-radius: 10px;
+  background: var(--white);
+  color: var(--dark);
+  font-family: var(--font-sans);
+  font-size: .92rem;
+  font-weight: 800;
+  cursor: pointer;
+  transition: border-color .15s, background .15s, color .15s, transform .1s;
+}
+.pill-btn svg { width: 18px; height: 18px; display: block; }
+.pill-btn:hover { border-color: var(--pink); transform: translateY(-1px); }
+.pill-btn:active { transform: translateY(0); }
+
+.pill-copy.copied { background: var(--teal); border-color: var(--teal); color: #fff; }
+
+.like-btn.liked { background: var(--pink); border-color: var(--pink); color: #fff; }
+.like-btn .like-count {
+  min-width: 1.3rem;
+  padding: 0 .4rem;
+  margin-left: .1rem;
+  border-radius: var(--radius-pill);
+  background: var(--soft);
+  color: var(--color-muted);
+  font-size: .78rem;
+  text-align: center;
+}
+.like-btn.liked .like-count { background: rgba(255,255,255,.28); color: #fff; }
+
+@media (max-width: 480px) {
+  .engagement-actions .pill-btn { flex: 1 1 auto; justify-content: center; }
+}
 
 /* ── Breadcrumbs ─────────────────────────────────────────── */
 .breadcrumbs { font-size: .82rem; color: var(--color-muted); padding: .85rem 0; display: flex; gap: .4rem; flex-wrap: wrap; font-weight: 600; }
@@ -323,6 +400,24 @@ h1, h2, h3, h4 { line-height: 1.15; font-weight: 900; letter-spacing: -.01em; }
 .widget li:last-child { border-bottom: none; }
 .widget a { color: var(--dark); font-weight: 700; }
 .widget a:hover { color: var(--pink); }
+
+/* ── Related posts (mini cards in the sidebar) ───────────── */
+.related-cards { display: flex; flex-direction: column; gap: .8rem; }
+.related-card {
+  display: flex; align-items: center; gap: .7rem;
+  border: 1px solid var(--color-border); border-radius: 14px;
+  padding: .5rem; text-decoration: none; transition: box-shadow .15s, border-color .15s;
+}
+.related-card:hover { border-color: var(--pink); box-shadow: var(--shadow); }
+.related-card-thumb {
+  flex: 0 0 64px; width: 64px; height: 64px; border-radius: 10px; overflow: hidden; background: var(--soft);
+}
+.related-card-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.related-card-title {
+  font-size: .9rem; font-weight: 800; line-height: 1.3; color: var(--dark);
+  display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
+}
+.related-card:hover .related-card-title { color: var(--pink); }
 
 .search-form { display: flex; gap: .5rem; }
 .search-input {
@@ -384,6 +479,40 @@ h1, h2, h3, h4 { line-height: 1.15; font-weight: 900; letter-spacing: -.01em; }
   background: var(--white); border-radius: 24px; box-shadow: var(--shadow);
 }
 .no-posts h2 { font-size: 1.4rem; margin-bottom: .5rem; color: var(--dark); }
+
+/* ── Newsletter signup ───────────────────────────────────── */
+.newsletter-signup {
+  max-width: var(--content-width);
+  background: var(--soft);
+  border: 2px solid var(--pink);
+  border-radius: 24px;
+  box-shadow: var(--shadow);
+  padding: 2rem 2.5rem;
+  margin-top: 1.75rem;
+}
+@media (max-width: 600px) { .newsletter-signup { padding: 1.5rem 1.25rem; } }
+
+.newsletter-title { font-size: 1.4rem; color: var(--dark); margin-bottom: .5rem; }
+.newsletter-desc { color: var(--color-muted); font-weight: 600; margin-bottom: 1.25rem; }
+
+.newsletter-fields { display: flex; gap: .75rem; flex-wrap: wrap; }
+.newsletter-fields input[type=email] {
+  flex: 1 1 220px;
+  padding: .7rem .9rem;
+  border: 2px solid var(--color-border);
+  border-radius: var(--radius);
+  font-size: .95rem;
+  font-family: var(--font-sans);
+  background: var(--white);
+}
+.newsletter-fields input[type=email]:focus { outline: none; border-color: var(--pink); }
+.newsletter-fields .btn { flex: 0 0 auto; }
+
+#newsletter-flash { scroll-margin-top: 90px; }
+.sr-only {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+  overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0;
+}
 
 /* ── Comments ────────────────────────────────────────────── */
 .comments-section {
@@ -474,3 +603,64 @@ h1, h2, h3, h4 { line-height: 1.15; font-weight: 900; letter-spacing: -.01em; }
 
 /* Honeypot — keep it in the DOM but out of sight for real users. */
 .comment-hp { position: absolute; left: -9999px; top: auto; width: 1px; height: 1px; overflow: hidden; }
+
+/* ============================================================
+   Responsive hardening
+   Prevents horizontal overflow and tunes layout for phones.
+   ============================================================ */
+
+/* Long words/URLs wrap instead of forcing the page to scroll sideways.
+   (We deliberately avoid overflow-x:hidden on html/body — it can break the
+   sticky header — and instead prevent overflow at the source.) */
+.post-full-title,
+.post-card-title,
+.featured-card-title,
+.page-header h1,
+.comment-content,
+.post-content { overflow-wrap: break-word; word-break: break-word; }
+
+/* Embedded media (YouTube/maps/etc.) scales with the column. */
+.post-content iframe,
+.post-content video,
+.post-content embed,
+.post-content object { max-width: 100%; }
+
+/* ── Tablet (≤ 860px) ────────────────────────────────────── */
+@media (max-width: 860px) {
+  .sidebar { position: static; top: auto; }   /* stops sticky jump once stacked */
+
+  /* Wide tables inside post content scroll on their own instead of
+     stretching the viewport (desktop keeps full-width tables). */
+  .post-content table { display: block; overflow-x: auto; -webkit-overflow-scrolling: touch; white-space: nowrap; }
+}
+
+/* ── Phones (≤ 600px) ────────────────────────────────────── */
+@media (max-width: 600px) {
+  .container { padding: 0 1rem; }
+  .content-area { padding: 1.5rem 0; gap: 1.75rem; }
+
+  .site-header .container { min-height: 62px; }
+  .site-title { font-size: 1.3rem; }
+  .site-nav ul { top: 62px; }
+
+  .post-card-body { padding: 1.15rem 1.25rem 1.35rem; }
+  .post-card-title { font-size: 1.25rem; }
+  .featured-grid { grid-template-columns: 1fr; }
+
+  .post-full-meta { gap: .5rem .9rem; font-size: .8rem; }
+  .post-content { font-size: 1rem; line-height: 1.75; }
+  .post-content h2 { font-size: 1.4rem; }
+  .post-content h3 { font-size: 1.2rem; }
+
+  .search-page-form { flex-direction: column; }
+  .search-page-form .btn { width: 100%; }
+
+  .footer-bottom { flex-direction: column; text-align: center; }
+}
+
+/* ── Small phones (≤ 380px) ──────────────────────────────── */
+@media (max-width: 380px) {
+  .site-title { font-size: 1.15rem; white-space: normal; }
+  .post-card-title { font-size: 1.15rem; }
+  .share-circle { width: 40px; height: 40px; }
+}

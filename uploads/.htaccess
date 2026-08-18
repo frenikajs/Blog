@@ -1,0 +1,47 @@
+# Uploads are user-supplied bytes served straight from the web root, so nothing
+# in here may ever be executed or interpreted as a handler-mapped script.
+# Filenames are already generated server-side from the sniffed MIME type
+# (admin/media.php, includes/functions.php); this is the second line of defence.
+
+# Never run anything as a script.
+<IfModule mod_php.c>
+    php_flag engine off
+</IfModule>
+<IfModule mod_php7.c>
+    php_flag engine off
+</IfModule>
+<IfModule mod_php8.c>
+    php_flag engine off
+</IfModule>
+
+# Strip any handler/type mapping that a stray extension might otherwise pick up
+# (this covers PHP running as CGI/FPM, where php_flag has no effect).
+<IfModule mod_mime.c>
+    RemoveHandler .php .phtml .php3 .php4 .php5 .php7 .php8 .phps .pht .phar .cgi .pl .py .jsp .asp .shtml
+    RemoveType    .php .phtml .php3 .php4 .php5 .php7 .php8 .phps .pht .phar .cgi .pl .py .jsp .asp .shtml
+</IfModule>
+AddType text/plain .php .phtml .php3 .php4 .php5 .php7 .php8 .phps .pht .phar .cgi .pl .py .jsp .asp .shtml
+
+# Belt and braces: refuse to serve those files at all.
+<FilesMatch "\.(php|phtml|php[0-9]|phps|pht|phar|cgi|pl|py|jsp|asp|aspx|sh|shtml|htaccess)$">
+    <IfModule mod_authz_core.c>
+        Require all denied
+    </IfModule>
+    <IfModule !mod_authz_core.c>
+        Order Allow,Deny
+        Deny from all
+    </IfModule>
+</FilesMatch>
+
+# No CGI, no server-side includes, no directory listings.
+Options -ExecCGI -Includes -Indexes
+
+# An uploaded SVG is an HTML-capable document: opened directly it can run script
+# against this origin. The sandbox/CSP below neutralises that while still letting
+# an SVG render normally when embedded in a post via <img>.
+<IfModule mod_headers.c>
+    <FilesMatch "\.svg$">
+        Header set Content-Security-Policy "default-src 'none'; style-src 'unsafe-inline'; sandbox"
+    </FilesMatch>
+    Header set X-Content-Type-Options "nosniff"
+</IfModule>

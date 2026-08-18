@@ -70,7 +70,7 @@ require __DIR__ . '/partials/head.php';
           <tr>
             <td><strong><?= h($p['title']) ?></strong></td>
             <td><span class="badge badge-<?= $p['status'] ?>"><?= ucfirst($p['status']) ?></span></td>
-            <td><?= format_date($p['created_at'], 'M j, Y') ?></td>
+            <td><?= !empty($p['published_at']) ? format_date($p['published_at'], 'M j, Y') : '—' ?></td>
             <td>
               <a href="<?= SITE_URL ?>/admin/edit-post.php?id=<?= $p['id'] ?>">Edit</a>
               <?php if ($p['status'] === 'published'): ?>
