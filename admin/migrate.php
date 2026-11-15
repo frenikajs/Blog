@@ -177,6 +177,77 @@ try {
         $log[] = ['done', 'Created table `post_related` (related posts enabled).'];
     }
 
+    // 12b. post_homepages table (show a post as a card on the family homepages)
+    if (table_exists($db, 'post_homepages')) {
+        $log[] = ['ok', 'Table `post_homepages` already present — skipped.'];
+    } else {
+        $db->exec("
+            CREATE TABLE post_homepages (
+                post_id INT UNSIGNED NOT NULL,
+                page VARCHAR(40) NOT NULL,
+                PRIMARY KEY (post_id, page),
+                INDEX idx_page (page)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+        ");
+        $log[] = ['done', 'Created table `post_homepages` (Show on homepages enabled).'];
+    }
+
+    // 13. puzzles table (Puzzle of the Week sidebar card)
+    if (table_exists($db, 'puzzles')) {
+        $log[] = ['ok', 'Table `puzzles` already present — skipped.'];
+    } else {
+        $db->exec("
+            CREATE TABLE puzzles (
+                id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+                title VARCHAR(200) NOT NULL,
+                caption VARCHAR(500) NULL DEFAULT NULL,
+                puzzle_image VARCHAR(500) NOT NULL,
+                answer_image VARCHAR(500) NULL DEFAULT NULL,
+                publish_at DATE NOT NULL,
+                created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+                updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                INDEX idx_publish_at (publish_at)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+        ");
+        $log[] = ['done', 'Created table `puzzles` (Puzzle of the Week enabled).'];
+    }
+
+    // 14. project_slug column (links a post to a Project Tracker project)
+    if (column_exists($db, 'posts', 'project_slug')) {
+        $log[] = ['ok', 'Column `project_slug` already present — skipped.'];
+    } else {
+        $db->exec("ALTER TABLE posts ADD COLUMN project_slug VARCHAR(100) NULL DEFAULT NULL AFTER meta_description");
+        $log[] = ['done', 'Added column `project_slug` (Project Tracker link enabled).'];
+    }
+    if (index_exists($db, 'posts', 'idx_project_slug')) {
+        $log[] = ['ok', 'Index `idx_project_slug` already present — skipped.'];
+    } else {
+        $db->exec("ALTER TABLE posts ADD INDEX idx_project_slug (project_slug)");
+        $log[] = ['done', 'Added index `idx_project_slug`.'];
+    }
+
+    // 15. Admin credential store — DB-held password hash, last login, lockouts,
+    // login history (includes/auth.php). Normally already created by the first
+    // login after deploy; a new table is seeded with the temporary password.
+    $hadAuth = table_exists($db, 'admin_auth');
+    if (admin_auth_ensure()) {
+        $log[] = $hadAuth
+            ? ['ok', 'Tables `admin_auth` / `admin_login_log` already present — skipped.']
+            : ['done', 'Created tables `admin_auth` / `admin_login_log` (password set to the temporary default — change it under Security).'];
+    } else {
+        $log[] = ['error', 'Could not create `admin_auth` — the database user may lack CREATE permission.'];
+    }
+
+    // N. Index backing the per-IP comment rate limit.
+    if (!table_exists($db, 'comments')) {
+        $log[] = ['ok', 'Table `comments` not present — skipped rate-limit index.'];
+    } elseif (index_exists($db, 'comments', 'idx_ip_created')) {
+        $log[] = ['ok', 'Index `idx_ip_created` already present — skipped.'];
+    } else {
+        $db->exec("ALTER TABLE comments ADD INDEX idx_ip_created (ip_address, created_at)");
+        $log[] = ['done', 'Added index `idx_ip_created` (comment rate limiting).'];
+    }
+
     $log[] = ['done', 'Migration complete. Your database is up to date.'];
 } catch (PDOException $e) {
     $log[] = ['error', 'Database error: ' . $e->getMessage()];

@@ -54,6 +54,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && verify_csrf($_POST['csrf_token'] ??
         if ($file) {
             $abs = BASE_PATH . '/' . $file['path'];
             if (file_exists($abs)) unlink($abs);
+            delete_image_variants($file['path']);   // its automatic sizes
             $db->prepare('DELETE FROM media WHERE id = ?')->execute([$id]);
             $notice = 'File deleted.';
         }

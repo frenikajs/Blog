@@ -20,6 +20,10 @@ try {
 
 $recentPosts = $db->query('SELECT * FROM posts ORDER BY created_at DESC LIMIT 8')->fetchAll();
 
+// Shown once after each login (set by login() in includes/auth.php).
+$loginFlash = $_SESSION['login_flash'] ?? null;
+unset($_SESSION['login_flash']);
+
 require __DIR__ . '/partials/head.php';
 ?>
 
@@ -30,6 +34,20 @@ require __DIR__ . '/partials/head.php';
       <h1>Dashboard</h1>
       <a href="<?= SITE_URL ?>/admin/edit-post.php" class="btn btn-primary">+ New Post</a>
     </div>
+
+    <?php if ($loginFlash): ?>
+      <div class="notice <?= $loginFlash['failed_between'] > 0 ? 'notice-error' : 'notice-info' ?>">
+        <?php if ($loginFlash['previous_at']): ?>
+          Previous login: <?= h(date('M j, Y g:i a', strtotime($loginFlash['previous_at']))) ?><?= $loginFlash['previous_ip'] ? ' from ' . h($loginFlash['previous_ip']) : '' ?>.
+        <?php else: ?>
+          This is the first recorded login.
+        <?php endif; ?>
+        <?php if ($loginFlash['failed_between'] > 0): ?>
+          <strong><?= (int)$loginFlash['failed_between'] ?> failed attempt(s) since then.</strong>
+          <a href="<?= SITE_URL ?>/admin/security.php">Review on the Security page</a>.
+        <?php endif; ?>
+      </div>
+    <?php endif; ?>
 
     <div class="stats-grid">
       <div class="stat-card">

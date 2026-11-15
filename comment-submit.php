@@ -89,8 +89,17 @@ if (detect_comment_threat($name, $body) !== null) {
     comment_redirect('error', 'Your comment looks like it contains code or unsafe content, so it was not submitted. Please remove any HTML, scripts or special markup and try again.', $postId, $backUrl, $old);
 }
 
-// All checks passed — store as pending and notify the moderator.
+// 7. Rate limit, keyed on the client IP. Checked last so that a visitor fixing
+//    a validation error and resubmitting isn't punished for it — only comments
+//    that actually reach the table count towards the limit. X-Forwarded-For is
+//    ignored on purpose: it is attacker-controlled and would void the limit.
 $ip = $_SERVER['REMOTE_ADDR'] ?? null;
+$rateMessage = comment_rate_limit_message($ip);
+if ($rateMessage !== null) {
+    comment_redirect('error', $rateMessage, $postId, $backUrl, $old);
+}
+
+// All checks passed — store as pending and notify the moderator.
 insert_comment($postId, $parentId, $name, $body, $ip);
 send_comment_notification($post, $parentId, $name, $body);
 

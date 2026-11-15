@@ -20,6 +20,11 @@ require_once __DIR__ . '/auth.php';
 if (!defined('COMMENT_NAME_MAX')) define('COMMENT_NAME_MAX', 50);
 if (!defined('COMMENT_BODY_MAX')) define('COMMENT_BODY_MAX', 250);
 
+// ── Rate limiting ────────────────────────────────────────────────────────────
+// Seconds one IP must wait between comments, and the ceiling per rolling hour.
+if (!defined('COMMENT_MIN_INTERVAL')) define('COMMENT_MIN_INTERVAL', 30);
+if (!defined('COMMENT_MAX_PER_HOUR')) define('COMMENT_MAX_PER_HOUR', 10);
+
 /**
  * Whether the `comments` table has been created (via install.php or migrate.php).
  * Cached for the request so we can cheaply gate the whole feature and degrade
@@ -109,6 +114,51 @@ function detect_comment_threat(string $name, string $body): ?string {
         if (preg_match($re, $combined)) return 'sql-like content';
     }
 
+    return null;
+}
+
+/**
+ * Rate-limit check for a prospective comment, keyed on the client IP.
+ *
+ * Everything else in the pipeline (CSRF, honeypot, threat screen, moderation
+ * queue) stops a flood from being *published*, but nothing stopped it from
+ * filling the table and the moderator's inbox. Two limits: a minimum gap
+ * between submissions, and a ceiling per rolling hour.
+ *
+ * Counts the `comments` table itself rather than adding a store, so there is no
+ * new schema to migrate. Returns a visitor-facing message, or null to proceed.
+ * Fails open on any database error, matching the graceful-degradation pattern —
+ * a rate limiter must never be the reason a comment can't be left.
+ */
+function comment_rate_limit_message(?string $ip): ?string {
+    // Deliberately REMOTE_ADDR only (see the caller): a forwarded header is
+    // attacker-controlled and would make the limit trivially bypassable.
+    $ip = trim((string)$ip);
+    if ($ip === '') return null;
+
+    try {
+        $stmt = db()->prepare(
+            'SELECT COUNT(*) AS recent,
+                    TIMESTAMPDIFF(SECOND, MAX(created_at), NOW()) AS since_last
+             FROM comments
+             WHERE ip_address = ? AND created_at > (NOW() - INTERVAL 1 HOUR)'
+        );
+        $stmt->execute([$ip]);
+        $row = $stmt->fetch();
+    } catch (PDOException $e) {
+        return null; // fail open
+    }
+    if (!$row) return null;
+
+    $sinceLast = $row['since_last'];
+    if ($sinceLast !== null && (int)$sinceLast < COMMENT_MIN_INTERVAL) {
+        $wait = COMMENT_MIN_INTERVAL - (int)$sinceLast;
+        return 'You’re commenting a little quickly — please wait ' . $wait . ' more second'
+             . ($wait === 1 ? '' : 's') . ' and try again.';
+    }
+    if ((int)$row['recent'] >= COMMENT_MAX_PER_HOUR) {
+        return 'You’ve left several comments in the last hour. Please try again later.';
+    }
     return null;
 }
 

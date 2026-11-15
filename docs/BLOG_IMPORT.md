@@ -37,15 +37,27 @@ JSON — no markdown fences, no commentary, no surrounding text.
 | `categories` | array of strings | No | Category names, e.g. `["Creativity", "Lifestyle"]`. Matched to existing categories by name (case-insensitive); any that don't exist are **created** on save. |
 | `tags` | array of strings | No | Tag names, e.g. `["joy", "branding"]`. Created automatically if new. |
 | `featured_image` | string (URL) | No | An **absolute, publicly reachable** image URL (`https://…`). Used as the post's hero image and the Open Graph / Twitter / structured-data image, and as the listing-card thumbnail when `thumbnail_image` is not set. |
-| `thumbnail_image` | string (URL) | No | An **absolute, publicly reachable** image URL used only for homepage/archive listing cards, when you want a different crop than the hero image. Falls back to `featured_image` if omitted. |
+| `thumbnail_image` | string (URL) | No | *Optional, rarely needed.* A different image for the listing cards. Every card size is now cut automatically from `featured_image` (and can be replaced one by one in the editor's **Image sizes** box), so only send this when the cards truly need a different picture; on save it becomes the hand-made crop of the list card, featured card and thumbnail sizes. |
 | `meta_title` | string | No | SEO `<title>` override. Aim for ≤ 60 characters. Falls back to `title`. |
 | `meta_description` | string | No | SEO meta description. Aim for ≤ 160 characters. Falls back to the excerpt. |
+| `project_slug` | string | No | The **Project Tracker** project this post belongs to, by the project's slug (lowercase letters, numbers, hyphens — e.g. `murder-at-the-manor`). Fills the editor's **Project** box; shown beside the post (🧩) in other posts' Related Posts picker. |
 
 Unknown fields are ignored, so extra keys are harmless — but prefer to emit only the fields above.
 
 Note: importing only fills the editor form — it never sets categories/tags that don't already
 exist until the human clicks **Save Post**, and it never touches the newsletter signup box,
 comments toggle, or related-posts links. Those are reviewed and set manually after import.
+
+---
+
+### Posts created by the Project Tracker
+
+The same JSON object is what the `/puzzle` skill puts in a Project Data bundle as `blogPost`. When
+that bundle is imported into the **Project Tracker**, the tracker sends it to the blog's
+`project-api.php`, which creates the post **directly** (no review step) — scheduled for 9:00 on the
+project's `blog_tips_post` date (the day after the Etsy release), with `project_slug` set to the
+project. A post that already exists at that `slug` is left untouched. `featured_image` is not needed:
+the project's product image is sent as the featured image when it is uploaded in the tracker.
 
 ---
 

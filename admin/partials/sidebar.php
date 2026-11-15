@@ -26,13 +26,22 @@ $pendingComments = count_pending_comments();
     <li class="<?= basename($_SERVER['PHP_SELF']) === 'comments.php' ? 'active' : '' ?>">
       <a href="<?= SITE_URL ?>/admin/comments.php">Comments<?php if ($pendingComments > 0): ?> <span class="nav-badge"><?= $pendingComments ?></span><?php endif; ?></a>
     </li>
+    <li class="<?= basename($_SERVER['PHP_SELF']) === 'puzzles.php' ? 'active' : '' ?>">
+      <a href="<?= SITE_URL ?>/admin/puzzles.php">Puzzles</a>
+    </li>
     <li class="nav-section">Media</li>
     <li class="<?= basename($_SERVER['PHP_SELF']) === 'media.php' ? 'active' : '' ?>">
       <a href="<?= SITE_URL ?>/admin/media.php">Media Library</a>
     </li>
+    <li class="<?= basename($_SERVER['PHP_SELF']) === 'image-sizes.php' ? 'active' : '' ?>">
+      <a href="<?= SITE_URL ?>/admin/image-sizes.php">Image Sizes</a>
+    </li>
     <li class="nav-section">Settings</li>
     <li class="<?= basename($_SERVER['PHP_SELF']) === 'settings.php' ? 'active' : '' ?>">
       <a href="<?= SITE_URL ?>/admin/settings.php">Settings</a>
+    </li>
+    <li class="<?= basename($_SERVER['PHP_SELF']) === 'security.php' ? 'active' : '' ?>">
+      <a href="<?= SITE_URL ?>/admin/security.php">Security</a>
     </li>
   </ul>
   <div class="admin-footer-links">

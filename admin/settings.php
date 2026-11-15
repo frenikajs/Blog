@@ -2,6 +2,7 @@
 require_once __DIR__ . '/../config.php';
 require_once __DIR__ . '/../includes/auth.php';
 require_once __DIR__ . '/../includes/functions.php';
+require_once __DIR__ . '/../includes/newsletter.php';
 require_login();
 
 $db     = db();
@@ -37,6 +38,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && verify_csrf($_POST['csrf_token'] ??
         set_setting('site_author',      trim($_POST['site_author'] ?? ''));
         set_setting('twitter_handle',   trim($_POST['twitter_handle'] ?? ''));
         set_setting('google_analytics', trim($_POST['google_analytics'] ?? ''));
+
+        // Site-wide (homepage sidebar) mailing-list box. The group must be one
+        // of the ids configured in config.php — anything else is discarded, so a
+        // stale form can't point signups at an arbitrary group.
+        $siteGroup = trim($_POST['newsletter_site_group_id'] ?? '');
+        if ($siteGroup === '' || mailerlite_is_valid_group($siteGroup)) {
+            set_setting('newsletter_site_group_id', $siteGroup);
+        } else {
+            $errors[] = 'That mailing list group is not configured in config.php.';
+        }
+        set_setting('newsletter_site_title',       trim($_POST['newsletter_site_title'] ?? ''));
+        set_setting('newsletter_site_description', trim($_POST['newsletter_site_description'] ?? ''));
         if (empty($errors)) {
             set_setting('comment_notify_email', $notifyEmail);
             foreach (array_keys($socialFields) as $key) {
@@ -63,31 +76,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && verify_csrf($_POST['csrf_token'] ??
         }
 
         if (empty($errors)) $notice = 'Settings saved.';
-    }
-
-    if ($action === 'password') {
-        $currentPass = $_POST['current_password'] ?? '';
-        $newPass     = $_POST['new_password'] ?? '';
-        $confirmPass = $_POST['confirm_password'] ?? '';
-
-        // Proving knowledge of the current password means a borrowed session —
-        // an unattended logged-in browser, a stolen cookie — can't be used to
-        // take the account over permanently.
-        $row = $db->query('SELECT password_hash FROM settings WHERE name = "admin_password" LIMIT 1')->fetch();
-        if (!$row || !password_verify($currentPass, (string)$row['password_hash'])) {
-            $errors[] = 'Your current password is not correct.';
-        } elseif (strlen($newPass) < 8) {
-            $errors[] = 'Password must be at least 8 characters.';
-        } elseif ($newPass !== $confirmPass) {
-            $errors[] = 'Passwords do not match.';
-        } else {
-            $hash = password_hash($newPass, PASSWORD_BCRYPT, ['cost' => 12]);
-            $db->prepare('UPDATE settings SET password_hash = ? WHERE name = "admin_password"')->execute([$hash]);
-            // Re-issue the session id so any parallel session on the old
-            // password can't ride along.
-            session_regenerate_id(true);
-            $notice = 'Password changed successfully.';
-        }
     }
 }
 
@@ -170,6 +158,32 @@ require __DIR__ . '/partials/head.php';
           <input type="email" name="comment_notify_email" class="form-control" value="<?= h(get_setting('comment_notify_email')) ?>" placeholder="you@example.com">
         </div>
         <div class="form-group">
+          <label>Homepage Mailing List <small class="muted">(the signup box in the homepage sidebar, under the puzzle)</small></label>
+          <?php $mlGroups = mailerlite_groups(); if (!mailerlite_enabled()): ?>
+            <p class="muted">
+              Set <code>MAILERLITE_API_KEY</code> and <code>MAILERLITE_GROUP_KEYS</code> (the groups come from the Project Tracker registry) in
+              <code>config.php</code> to enable it. Until then the sidebar box stays hidden.
+            </p>
+          <?php else: $siteGroup = get_setting('newsletter_site_group_id'); ?>
+            <select name="newsletter_site_group_id" class="form-control">
+              <option value="">— Off (don't show the box) —</option>
+              <?php foreach ($mlGroups as $gid => $glabel): ?>
+                <option value="<?= h($gid) ?>"<?= $siteGroup === (string)$gid ? ' selected' : '' ?>><?= h($glabel) ?></option>
+              <?php endforeach; ?>
+            </select>
+          <?php endif; ?>
+        </div>
+        <div class="form-group">
+          <label>Mailing List Heading <small class="muted">(leave blank for "Never Miss a Puzzle")</small></label>
+          <input type="text" name="newsletter_site_title" class="form-control" maxlength="200"
+                 value="<?= h(get_setting('newsletter_site_title')) ?>">
+        </div>
+        <div class="form-group">
+          <label>Mailing List Blurb <small class="muted">(the line under the heading)</small></label>
+          <input type="text" name="newsletter_site_description" class="form-control" maxlength="500"
+                 value="<?= h(get_setting('newsletter_site_description')) ?>">
+        </div>
+        <div class="form-group">
           <label>Default OG Image <small class="muted">(used when post has no featured image)</small></label>
           <?php $ogImg = get_setting('default_og_image'); if ($ogImg): ?>
             <img src="<?= h($ogImg) ?>" alt="" style="max-width:200px;margin-bottom:.5rem;display:block;border-radius:4px">
@@ -181,26 +195,11 @@ require __DIR__ . '/partials/head.php';
       </form>
     </div>
 
-    <!-- Change password -->
+    <!-- Password & login security -->
     <div class="meta-box" style="max-width:400px;margin-top:2rem">
-      <h2 class="meta-box-title">Change Password</h2>
-      <form method="post">
-        <input type="hidden" name="csrf_token" value="<?= csrf_token() ?>">
-        <input type="hidden" name="action" value="password">
-        <div class="form-group">
-          <label>Current Password</label>
-          <input type="password" name="current_password" class="form-control" autocomplete="current-password" required>
-        </div>
-        <div class="form-group">
-          <label>New Password</label>
-          <input type="password" name="new_password" class="form-control" autocomplete="new-password" required>
-        </div>
-        <div class="form-group">
-          <label>Confirm New Password</label>
-          <input type="password" name="confirm_password" class="form-control" autocomplete="new-password" required>
-        </div>
-        <button type="submit" class="btn btn-primary">Change Password</button>
-      </form>
+      <h2 class="meta-box-title">Password &amp; Login</h2>
+      <p>Change your password, see your last login and recent attempts, or sign out other sessions.</p>
+      <p style="margin-top:.75rem"><a href="<?= SITE_URL ?>/admin/security.php" class="btn btn-primary">Open Security</a></p>
     </div>
 
     <!-- Site tools -->

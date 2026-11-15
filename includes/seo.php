@@ -88,7 +88,7 @@ function seo_publisher_logo(): string {
 }
 
 function render_article_jsonld(array $post): void {
-    $desc = $post['meta_description'] ?: excerpt($post['content']);
+    $desc = trim(preg_replace('/\s+/u', ' ', $post['meta_description'] ?: excerpt($post['content'], 35)));
     $logo = seo_publisher_logo();
 
     $publisher = [
@@ -131,7 +131,7 @@ function render_article_jsonld(array $post): void {
         // ImageObject with dimensions helps Google pick the article thumbnail.
         $data['image'] = [
             '@type'  => 'ImageObject',
-            'url'    => media_url($post['featured_image']),
+            'url'    => seo_abs_url(media_url(image_variant($post['featured_image'], 'share'))),
             'width'  => 1200,
             'height' => 630,
         ];
