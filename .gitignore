@@ -25,3 +25,19 @@ desktop.ini
 *.log
 error_log
 php_errorlog
+
+# ── Claude / AI assistant files ──────────────────────────────
+# Local only — never committed.
+CLAUDE.md
+CLAUDE.local.md
+.claude/
+.mcp.json
+
+# ── More secrets ─────────────────────────────────────────────
+*.pem
+*.key
+*.p12
+*.sql.gz
+*.bak
+credentials*.json
+secrets*.php
