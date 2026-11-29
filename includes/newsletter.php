@@ -2,9 +2,9 @@
 /**
  * newsletter.php — MailerLite integration for the per-post signup box.
  *
- * Configuration lives in config.php: MAILERLITE_API_KEY plus MAILERLITE_GROUPS
- * (a 'group_id' => 'Friendly label' map). The label is only for identifying the
- * group in the admin dropdown; the id is what MailerLite actually uses.
+ * Configuration lives in config.php: MAILERLITE_API_KEY plus MAILERLITE_GROUP_KEYS
+ * (which of the registry's groups posts may offer). Each group's id and name come
+ * from the Project Tracker registry; the name only labels the admin dropdown.
  *
  * Like the rest of the newer features, this degrades gracefully: if the posts
  * table hasn't been migrated with the newsletter_* columns yet, or no API key /
@@ -13,16 +13,27 @@
 
 require_once __DIR__ . '/functions.php'; // pulls in db.php
 
-/** The configured group map ('group_id' => 'label'), or [] if none/misconfigured. */
+/**
+ * The offered groups ('group_id' => 'label'): MAILERLITE_GROUP_KEYS resolved
+ * through the Project Tracker registry (includes/registry.php), or [] when none.
+ * An older config that still defines MAILERLITE_GROUPS (id => label) is honoured.
+ */
 function mailerlite_groups(): array {
-    $groups = defined('MAILERLITE_GROUPS') ? MAILERLITE_GROUPS : [];
-    if (!is_array($groups)) return [];
-    // Normalise keys to strings so lookups against form input match.
+    static $out = null;
+    if ($out !== null) return $out;
     $out = [];
-    foreach ($groups as $id => $label) {
-        $id = trim((string)$id);
-        if ($id === '') continue;
-        $out[$id] = (string)$label;
+    if (defined('MAILERLITE_GROUP_KEYS')) {
+        require_once __DIR__ . '/registry.php';
+        $reg = blog_registry_mailerlite_groups();
+        foreach ((array) MAILERLITE_GROUP_KEYS as $key) {
+            $g = $reg[(string) $key] ?? null;
+            if ($g && $g['id'] !== '') $out[$g['id']] = $g['name'] !== '' ? $g['name'] : (string) $key;
+        }
+        return $out;
+    }
+    foreach ((defined('MAILERLITE_GROUPS') && is_array(MAILERLITE_GROUPS)) ? MAILERLITE_GROUPS : [] as $id => $label) {
+        $id = trim((string) $id);
+        if ($id !== '') $out[$id] = (string) $label;
     }
     return $out;
 }
@@ -81,6 +92,31 @@ function post_newsletter_view(array $post): ?array {
         'title'       => $title !== '' ? $title : 'Join the mailing list',
         'description' => $desc !== '' ? $desc
                         : 'Subscribe to get updates related to this post straight to your inbox.',
+    ];
+}
+
+/**
+ * The site-wide signup box (homepage sidebar), as opposed to the per-post one.
+ * It has no post to hang off, so its group and copy live in the `settings`
+ * store and are edited under Settings → Newsletter.
+ *
+ * Returns null — and the sidebar renders nothing — until MailerLite has an API
+ * key and a group has actually been chosen.
+ */
+function site_newsletter_view(): ?array {
+    if (!mailerlite_enabled()) return null;
+
+    $groupId = trim((string)get_setting('newsletter_site_group_id', ''));
+    if ($groupId === '' || !mailerlite_is_valid_group($groupId)) return null;
+
+    $title = trim((string)get_setting('newsletter_site_title', ''));
+    $desc  = trim((string)get_setting('newsletter_site_description', ''));
+
+    return [
+        'group_id'    => $groupId,
+        'title'       => $title !== '' ? $title : 'Never Miss a Puzzle',
+        'description' => $desc !== '' ? $desc
+                        : 'Get the new puzzle and the latest posts straight to your inbox.',
     ];
 }
 

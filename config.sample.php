@@ -42,15 +42,27 @@ define('POSTS_PER_PAGE', 10);
 // Leave blank to disable the per-post newsletter signup feature entirely.
 define('MAILERLITE_API_KEY', '');
 
-// Map each MailerLite group you want to offer on posts. The KEY is the numeric
-// group ID (from MailerLite → Subscribers → Groups → the group's "…" menu →
-// which shows the ID / in the group URL), and the VALUE is the friendly label
-// shown in the post editor's group dropdown so you can tell which id is which.
-// Only groups listed here appear in the dropdown.
-define('MAILERLITE_GROUPS', [
-    // '123456789' => 'General Newsletter',
-    // '987654321' => 'Mystery Game Updates',
-]);
+// MailerLite groups a post's newsletter can go to, by the registry's
+// landing_group_key. The group ids and names come from the Project Tracker
+// registry (includes/registry.php, aliases mailerlite_group_id /
+// mailerlite_group_name); they are not typed here. A key the registry has no
+// group for is left out of the dropdown.
+define('MAILERLITE_GROUP_KEYS', ['newsletter', 'vip_mystery', 'art_club']);
+
+// Project Tracker registry feed (includes/registry.php). Token = the 'blog' entry
+// of REGISTRY_FEED_TOKENS in the tracker's config/integrations.php.
+define('REGISTRY_FEED_URL', 'https://projects.frenikadevon.com/api/registry-feed.php');
+define('REGISTRY_FEED_TOKEN', 'CHANGE_ME');
+
+// ============================================================
+// Project Tracker link (project-api.php)
+// ============================================================
+// Shared secret the Project Tracker sends (X-Api-Token) to create a puzzle's
+// blog post, move its date and set its featured image. Must equal
+// BLOG_API_TOKEN in the Tracker's config/integrations.php. Leave blank to
+// turn the API off. Generate with:
+//     php -r "echo bin2hex(random_bytes(32));"
+define('PROJECT_API_TOKEN', '');
 
 // Absolute path to uploads directory
 define('UPLOADS_DIR', __DIR__ . '/uploads');

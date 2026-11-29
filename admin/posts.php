@@ -11,6 +11,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'delet
         if ($id) {
             db()->prepare('DELETE FROM post_categories WHERE post_id = ?')->execute([$id]);
             db()->prepare('DELETE FROM post_tags WHERE post_id = ?')->execute([$id]);
+            try { db()->prepare('DELETE FROM post_homepages WHERE post_id = ?')->execute([$id]); } catch (PDOException $e) { /* table not migrated yet */ }
             db()->prepare('DELETE FROM posts WHERE id = ?')->execute([$id]);
         }
     }

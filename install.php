@@ -6,6 +6,7 @@
 
 define('INSTALLING', true);
 require_once __DIR__ . '/config.php';
+require_once __DIR__ . '/includes/auth.php';
 
 $step    = $_POST['step'] ?? 'form';
 $errors  = [];
@@ -13,13 +14,13 @@ $success = false;
 
 /**
  * Has this site already been installed? Re-running the installer resets the
- * admin account and password, so once an admin_password exists the installer
+ * admin account and password, so once an admin password exists the installer
  * refuses to run. .htaccess already limits this file to localhost; this is the
  * in-app guard for when that restriction is missing, mis-deployed, or the
  * attacker is another tenant on the same host.
  *
- * To deliberately re-install, drop the `settings` table (or the admin_password
- * row) first.
+ * To deliberately re-install, drop the `admin_auth` table and the legacy
+ * `settings.admin_password` row first.
  */
 function already_installed(): bool {
     try {
@@ -31,6 +32,9 @@ function already_installed(): bool {
         $stmt = $pdo->query("SELECT COUNT(*) FROM information_schema.TABLES
                              WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'settings'");
         if ((int)$stmt->fetchColumn() === 0) return false;
+        $stmt = $pdo->query("SELECT COUNT(*) FROM information_schema.TABLES
+                             WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'admin_auth'");
+        if ((int)$stmt->fetchColumn() > 0) return true;
         $stmt = $pdo->query("SELECT COUNT(*) FROM settings
                              WHERE name = 'admin_password' AND password_hash IS NOT NULL");
         return (int)$stmt->fetchColumn() > 0;
@@ -65,7 +69,7 @@ if ($step === 'install' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     $siteName      = trim($_POST['site_name'] ?? SITE_NAME);
     $siteDesc      = trim($_POST['site_description'] ?? '');
 
-    if (strlen($adminPassword) < 8) $errors[] = 'Password must be at least 8 characters.';
+    if (mb_strlen($adminPassword) < ADMIN_PASSWORD_MIN_LENGTH) $errors[] = 'Password must be at least ' . ADMIN_PASSWORD_MIN_LENGTH . ' characters.';
 
     if (empty($errors)) {
         try {
@@ -125,12 +129,14 @@ if ($step === 'install' && $_SERVER['REQUEST_METHOD'] === 'POST') {
                     newsletter_description VARCHAR(500) NULL DEFAULT NULL,
                     meta_title VARCHAR(200),
                     meta_description VARCHAR(500),
+                    project_slug VARCHAR(100) NULL DEFAULT NULL,
                     published_at DATETIME,
                     updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
                     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
                     INDEX idx_status_published (status, published_at),
                     INDEX idx_featured (featured, published_at),
                     INDEX idx_slug (slug(191)),
+                    INDEX idx_project_slug (project_slug),
                     FULLTEXT KEY ft_search (title, content, excerpt)
                 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
@@ -152,6 +158,13 @@ if ($step === 'install' && $_SERVER['REQUEST_METHOD'] === 'POST') {
                     PRIMARY KEY (post_id, related_post_id)
                 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
+                CREATE TABLE IF NOT EXISTS post_homepages (
+                    post_id INT UNSIGNED NOT NULL,
+                    page VARCHAR(40) NOT NULL,
+                    PRIMARY KEY (post_id, page),
+                    INDEX idx_page (page)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
                 CREATE TABLE IF NOT EXISTS media (
                     id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
                     filename VARCHAR(500) NOT NULL,
@@ -160,6 +173,18 @@ if ($step === 'install' && $_SERVER['REQUEST_METHOD'] === 'POST') {
                     file_size INT UNSIGNED,
                     path VARCHAR(500) NOT NULL,
                     created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+                CREATE TABLE IF NOT EXISTS puzzles (
+                    id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+                    title VARCHAR(200) NOT NULL,
+                    caption VARCHAR(500) NULL DEFAULT NULL,
+                    puzzle_image VARCHAR(500) NOT NULL,
+                    answer_image VARCHAR(500) NULL DEFAULT NULL,
+                    publish_at DATE NOT NULL,
+                    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+                    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                    INDEX idx_publish_at (publish_at)
                 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
                 CREATE TABLE IF NOT EXISTS comments (
@@ -173,7 +198,8 @@ if ($step === 'install' && $_SERVER['REQUEST_METHOD'] === 'POST') {
                     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
                     INDEX idx_post_status (post_id, status, created_at),
                     INDEX idx_status (status),
-                    INDEX idx_parent (parent_id)
+                    INDEX idx_parent (parent_id),
+                    INDEX idx_ip_created (ip_address, created_at)
                 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
             ");
 
@@ -182,10 +208,11 @@ if ($step === 'install' && $_SERVER['REQUEST_METHOD'] === 'POST') {
             $stmt = $pdo->prepare("INSERT INTO admin_user (id, display_name) VALUES (1, ?)");
             $stmt->execute([$adminName]);
 
+            // Admin credential store (admin_auth + admin_login_log, includes/auth.php)
+            admin_auth_ensure($adminPassword, $pdo);
+
             // Insert settings
-            $hash = password_hash($adminPassword, PASSWORD_BCRYPT, ['cost' => 12]);
             $inserts = [
-                ['admin_password', '', $hash],
                 ['site_name', $siteName, null],
                 ['site_description', $siteDesc, null],
                 ['tagline', '', null],
@@ -260,7 +287,7 @@ a { color: #1a6bcc; }
     <input type="text" name="admin_name" value="<?= htmlspecialchars($_POST['admin_name'] ?? 'Admin') ?>" required>
 
     <label>Admin Password</label>
-    <input type="password" name="admin_password" required placeholder="At least 8 characters">
+    <input type="password" name="admin_password" required placeholder="At least <?= ADMIN_PASSWORD_MIN_LENGTH ?> characters">
 
     <button type="submit">Install Blog</button>
   </form>

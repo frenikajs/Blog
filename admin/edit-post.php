@@ -4,6 +4,7 @@ require_once __DIR__ . '/../includes/auth.php';
 require_once __DIR__ . '/../includes/functions.php';
 require_once __DIR__ . '/../includes/comments.php';
 require_once __DIR__ . '/../includes/newsletter.php';
+require_once __DIR__ . '/../includes/homepages.php';   // "Show on homepages" placements
 require_login();
 
 $postId = isset($_GET['id']) ? (int)$_GET['id'] : 0;
@@ -21,6 +22,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $excerpt    = trim($_POST['excerpt'] ?? '');
         $status     = in_array($_POST['status'] ?? '', ['draft', 'published', 'scheduled']) ? $_POST['status'] : 'draft';
         $featured   = !empty($_POST['featured']) ? 1 : 0;
+        // "Show on homepages": the toggle, then which pages. Toggle off (or on
+        // with nothing ticked) means the post is on no homepage.
+        $homePages  = !empty($_POST['show_on_homepages'])
+            ? array_values(array_intersect(array_keys(HOMEPAGE_TARGETS), (array)($_POST['homepages'] ?? [])))
+            : [];
         $commentsOpen = !empty($_POST['comments_open']) ? 1 : 0;
         $metaTitle  = trim($_POST['meta_title'] ?? '');
         $metaDesc   = trim($_POST['meta_description'] ?? '');
@@ -40,8 +46,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $imageUrl   = trim($_POST['featured_image_url'] ?? '');
         $thumbUrl   = trim($_POST['thumbnail_image_url'] ?? '');
         $relatedIds = array_values(array_unique(array_filter(array_map('intval', $_POST['related_posts'] ?? []))));
+        $projectRaw = trim($_POST['project_slug'] ?? '');
+        $projectSlug = clean_project_slug($projectRaw);
 
         if (!$title) $errors[] = 'Title is required.';
+        if ($projectRaw !== '' && $projectSlug === '') {
+            $errors[] = 'Project must be the project’s slug: lowercase letters, numbers and hyphens (e.g. murder-at-the-manor).';
+        }
 
         // Resolve the intended publish timestamp from the datetime-local field.
         $publishTs = $publishRaw !== '' ? strtotime($publishRaw) : null;
@@ -119,6 +130,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                    ->execute([$thumbnailImage, $postId]);
             }
 
+            // Project Tracker link (column added by migrate.php)
+            if (post_supports_project()) {
+                $db->prepare('UPDATE posts SET project_slug = ? WHERE id = ?')
+                   ->execute([$projectSlug !== '' ? $projectSlug : null, $postId]);
+            }
+
             // Per-post comments toggle (column added by migrate.php)
             if (post_supports_comments_open()) {
                 $db->prepare('UPDATE posts SET comments_open = ? WHERE id = ?')
@@ -191,6 +208,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
             }
 
+            // Every size of the post's images (includes/image-sizes.php). Only
+            // missing sizes are made, so re-saving costs nothing; a remote image
+            // or a host without GD simply keeps using the original.
+            foreach ([$featuredImage, $thumbnailImage] as $img) {
+                if ($img) ensure_image_variants((string)$img);
+            }
+            // A post with its own (old-style) Thumbnail: that image becomes the
+            // hand-made crop of the card sizes, so its cards look unchanged.
+            image_adopt_thumbnail(['featured_image' => $featuredImage, 'thumbnail_image' => $thumbnailImage]);
+
+            // Homepage placements (table added by migrate.php; a no-op until then).
+            save_post_homepages($postId, $homePages);
+
             header('Location: ' . SITE_URL . '/admin/posts.php?saved=1');
             exit;
         }
@@ -204,9 +234,22 @@ $thumbnailSupported = post_supports_thumbnail();
 
 // Related-posts picker: every other post to choose from, plus the ids already linked.
 $relatedSupported = post_related_table_exists();
+$projectSupported = post_supports_project();
 $linkablePosts    = $relatedSupported
-    ? db()->query('SELECT id, title, status FROM posts ORDER BY created_at DESC')->fetchAll()
+    ? db()->query('SELECT id, title, status' . ($projectSupported ? ', project_slug' : '') . ' FROM posts ORDER BY created_at DESC')->fetchAll()
     : [];
+// Every project slug already used on a post, offered as suggestions in the Project box.
+$knownProjects = [];
+if ($projectSupported) {
+    try {
+        $knownProjects = db()->query("SELECT DISTINCT project_slug FROM posts WHERE project_slug IS NOT NULL AND project_slug <> '' ORDER BY project_slug")
+                             ->fetchAll(PDO::FETCH_COLUMN);
+    } catch (PDOException $e) {
+        $knownProjects = [];
+    }
+}
+// After a failed save, redraw what was submitted rather than what is stored.
+$projectValue = $_SERVER['REQUEST_METHOD'] === 'POST' ? ($projectRaw ?? '') : (string)($post['project_slug'] ?? '');
 $postRelatedIds   = ($relatedSupported && $postId) ? get_related_post_ids($postId) : [];
 $postTagsStr   = $post ? implode(', ', array_column($post['tags'] ?? [], 'name')) : '';
 $postStatus    = $post['status'] ?? 'draft';
@@ -389,6 +432,9 @@ updateCounter("meta_description", "meta-desc-count", 160);
     setVal("excerpt", data.excerpt || "");
     setVal("meta_title", data.meta_title || "");
     setVal("meta_description", data.meta_description || "");
+    // Project Tracker link; only overwrites the box when the JSON names one.
+    var proj = data.project_slug || data.project || "";
+    if (proj) setVal("project_slug", String(proj).trim().toLowerCase());
 
     var content = data.content || "";
     var ed = (window.tinymce && tinymce.get("content"));
@@ -622,6 +668,32 @@ require __DIR__ . '/partials/head.php';
                 ★ Feature on homepage
               </label>
             </div>
+            <?php if (homepages_table_exists()):
+              // After a failed save, redraw what was submitted rather than what is stored.
+              $onPages = $_SERVER['REQUEST_METHOD'] === 'POST' ? ($homePages ?? []) : get_post_homepages((int)($post['id'] ?? 0));
+            ?>
+            <div class="form-group homepages-box">
+              <label class="checkbox-item">
+                <input type="checkbox" name="show_on_homepages" value="1" id="show_on_homepages" <?= $onPages ? 'checked' : '' ?>>
+                🏠 Show on homepages
+              </label>
+              <div id="homepages_list" style="margin: .5rem 0 0 1.6rem;<?= $onPages ? '' : ' display:none;' ?>">
+                <small class="muted" style="display:block;margin-bottom:.35rem;">Shown as a card on each page you tick, once the post is published.</small>
+                <?php foreach (HOMEPAGE_TARGETS as $key => $label): ?>
+                  <label class="checkbox-item" style="font-weight:400;">
+                    <input type="checkbox" name="homepages[]" value="<?= h($key) ?>" <?= in_array($key, $onPages, true) ? 'checked' : '' ?>>
+                    <?= h($label) ?>
+                  </label>
+                <?php endforeach; ?>
+              </div>
+            </div>
+            <script>
+              (function () {
+                var t = document.getElementById('show_on_homepages'), l = document.getElementById('homepages_list');
+                if (t && l) t.addEventListener('change', function () { l.style.display = t.checked ? '' : 'none'; });
+              })();
+            </script>
+            <?php endif; ?>
             <?php if (post_supports_comments_open()): ?>
             <div class="form-group">
               <label class="checkbox-item">
@@ -645,27 +717,114 @@ require __DIR__ . '/partials/head.php';
           <!-- Featured image -->
           <div class="meta-box">
             <h3 class="meta-box-title">Featured Image</h3>
+            <small class="muted" style="display:block;margin-bottom:.5rem;">Upload one large image (1600px+ wide is ideal). It is saved automatically in every size the blog needs &mdash; see <strong>Image sizes</strong> below after saving. Keep key details away from the very edges; wide sizes keep the top of the image.</small>
             <img src="<?= h(media_url($post['featured_image'] ?? '')) ?>" alt="" class="featured-preview"
                  id="featured-preview" style="<?= empty($post['featured_image']) ? 'display:none' : '' ?>">
             <input type="hidden" name="featured_image_url" id="featured_image_url"
                    value="<?= h(($post['featured_image'] ?? '') && preg_match('#^https?://#i', $post['featured_image']) ? $post['featured_image'] : '') ?>">
             <input type="file" name="featured_image" accept="image/*" class="form-control">
-            <small class="muted"><strong>Recommended: 1200 × 630 px</strong> (landscape). Shown at the top of the post.</small>
+            <small class="muted"><strong>Recommended: 1600 px wide or more</strong> (landscape). Shown at the top of the post and in link previews.</small>
             <small class="muted">Upload a file, or import sets an image URL automatically.</small>
           </div>
 
-          <!-- Thumbnail image (shown on the homepage / listing cards) -->
+          <!-- The separate Thumbnail box was retired: every size is now shown,
+               and can be replaced on its own, in "Image sizes" below. This hidden
+               field keeps imported posts' thumbnail_image working (it becomes the
+               cards' hand-made crop on save — image_adopt_thumbnail()). -->
           <?php if ($thumbnailSupported): ?>
+          <input type="hidden" name="thumbnail_image_url" id="thumbnail_image_url"
+                 value="<?= h(($post['thumbnail_image'] ?? '') && preg_match('#^https?://#i', $post['thumbnail_image'] ?? '') ? $post['thumbnail_image'] : '') ?>">
+          <?php endif; ?>
+
+          <!-- Image sizes: every automatic cut, where it's used, and a per-size
+               "Replace this crop" (admin/image-variant.php, uploads on pick). -->
+          <?php
+            $sizeRows = [];
+            if (!empty($post['id']) && image_variants_unavailable() === '') {
+                foreach (IMAGE_VARIANTS as $vk => $vs) {
+                    $vsrc = image_variant_source($post, $vk);
+                    if ($vsrc === '') continue;
+                    $vpath = image_variant_path($vsrc, $vk);
+                    $vhas  = $vpath !== '' && is_file(BASE_PATH . '/' . $vpath);
+                    $sizeRows[$vk] = $vs + [
+                        'local'     => $vpath !== '',
+                        'url'       => $vhas ? media_url($vpath) . '?v=' . filemtime(BASE_PATH . '/' . $vpath) : media_url($vsrc),
+                        'custom'    => image_variant_is_custom($vsrc, $vk),
+                        'fromThumb' => ($vs['from'] === 'listing') && empty($post['featured_image']) && !empty($post['thumbnail_image']),
+                    ];
+                }
+            }
+          ?>
+          <?php if ($sizeRows): ?>
           <div class="meta-box">
-            <h3 class="meta-box-title">Thumbnail Image</h3>
-            <img src="<?= h(media_url($post['thumbnail_image'] ?? '')) ?>" alt="" class="featured-preview"
-                 id="thumbnail-preview" style="<?= empty($post['thumbnail_image']) ? 'display:none' : '' ?>">
-            <input type="hidden" name="thumbnail_image_url" id="thumbnail_image_url"
-                   value="<?= h(($post['thumbnail_image'] ?? '') && preg_match('#^https?://#i', $post['thumbnail_image'] ?? '') ? $post['thumbnail_image'] : '') ?>">
-            <input type="file" name="thumbnail_image" accept="image/*" class="form-control">
-            <small class="muted"><strong>Recommended: 800 × 450 px</strong> (16:9). Shown on the homepage &amp; listing cards.</small>
-            <small class="muted">Leave blank to reuse the featured image on cards.</small>
+            <h3 class="meta-box-title">Image sizes</h3>
+            <small class="muted" style="display:block;margin-bottom:.6rem;">Each size is cut automatically. If one crops something important, replace just that size with an image made for it &mdash; it uploads right away.</small>
+            <div class="size-grid">
+              <?php foreach ($sizeRows as $vk => $r): ?>
+              <div class="size-cell" data-key="<?= h($vk) ?>">
+                <div class="size-frame" style="aspect-ratio: <?= $r['h'] ? $r['w'] . ' / ' . $r['h'] : 'auto' ?>;">
+                  <img src="<?= h($r['url']) ?>" alt="<?= h($r['label']) ?>" loading="lazy">
+                </div>
+                <div class="size-meta">
+                  <strong><?= h($r['label']) ?></strong>
+                  <span class="muted"><?= $r['w'] ?><?= $r['h'] ? '×' . $r['h'] : ' wide' ?> · from the <?= $r['fromThumb'] ? 'Thumbnail' : 'Featured Image' ?></span>
+                  <span><?= h($r['usedOn']) ?></span>
+                  <span class="size-badge"<?= $r['custom'] ? '' : ' hidden' ?>>&#9998; Your crop</span>
+                </div>
+                <?php if ($r['local']): ?>
+                <div class="size-actions">
+                  <label class="size-replace">Replace this crop<input type="file" accept="image/jpeg,image/png,image/gif,image/webp" hidden></label>
+                  <button type="button" class="size-reset link-button"<?= $r['custom'] ? '' : ' hidden' ?>>Reset to automatic</button>
+                </div>
+                <?php else: ?>
+                <small class="muted">Hosted on another site &mdash; upload it to the blog to manage its sizes.</small>
+                <?php endif; ?>
+                <small class="size-status" role="status" aria-live="polite"></small>
+              </div>
+              <?php endforeach; ?>
+            </div>
           </div>
+          <style>
+            .size-grid { display: grid; gap: 14px; }
+            .size-cell { border: 1px solid #e5e5e5; border-radius: 10px; padding: 10px; }
+            .size-frame { background: #f4f4f4; border-radius: 6px; overflow: hidden; }
+            .size-frame img { display: block; width: 100%; height: 100%; object-fit: cover; }
+            .size-meta { display: flex; flex-direction: column; gap: 2px; margin-top: 8px; font-size: .85rem; line-height: 1.35; }
+            .size-badge { align-self: flex-start; margin-top: 4px; font-size: .75rem; font-weight: 700; background: #fde7f1; color: #b0186c; padding: 2px 8px; border-radius: 99px; }
+            .size-badge[hidden], .size-reset[hidden] { display: none; }
+            .size-actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 8px; font-size: .85rem; }
+            .size-replace { cursor: pointer; text-decoration: underline; font-weight: 600; }
+            .link-button { background: none; border: 0; padding: 0; color: inherit; text-decoration: underline; cursor: pointer; font: inherit; }
+            .size-status { display: block; margin-top: 4px; font-size: .8rem; }
+          </style>
+          <script>
+            (function () {
+              var postId = <?= (int)$post['id'] ?>, token = <?= json_encode(csrf_token()) ?>;
+              function send(cell, action, file) {
+                var status = cell.querySelector('.size-status');
+                var fd = new FormData();
+                fd.append('csrf_token', token); fd.append('post_id', postId);
+                fd.append('key', cell.dataset.key); fd.append('action', action);
+                if (file) fd.append('file', file);
+                status.textContent = action === 'reset' ? 'Re-cutting…' : 'Uploading…';
+                fetch(<?= json_encode(SITE_URL . '/admin/image-variant.php') ?>, { method: 'POST', body: fd, credentials: 'same-origin' })
+                  .then(function (r) { return r.json().catch(function () { return { ok: false, error: 'Unexpected reply (HTTP ' + r.status + ').' }; }); })
+                  .then(function (d) {
+                    if (!d.ok) { status.textContent = d.error || 'Something went wrong.'; return; }
+                    cell.querySelector('.size-frame img').src = d.url;
+                    cell.querySelector('.size-badge').hidden = !d.custom;
+                    cell.querySelector('.size-reset').hidden = !d.custom;
+                    status.textContent = action === 'reset' ? 'Back to the automatic crop.' : 'Replaced — live on the site now.';
+                  })
+                  .catch(function () { status.textContent = 'Could not reach the server.'; });
+              }
+              document.querySelectorAll('.size-cell').forEach(function (cell) {
+                var input = cell.querySelector('.size-replace input'), reset = cell.querySelector('.size-reset');
+                if (input) input.addEventListener('change', function () { if (input.files[0]) send(cell, 'replace', input.files[0]); input.value = ''; });
+                if (reset) reset.addEventListener('click', function () { send(cell, 'reset'); });
+              });
+            })();
+          </script>
           <?php endif; ?>
 
           <!-- Mailing List (MailerLite) -->
@@ -740,6 +899,22 @@ require __DIR__ . '/partials/head.php';
             <small class="muted">Comma-separated</small>
           </div>
 
+          <!-- Project (Project Tracker link, matched on the project's slug) -->
+          <?php if ($projectSupported): ?>
+          <div class="meta-box">
+            <h3 class="meta-box-title">Project</h3>
+            <input id="project_slug" type="text" name="project_slug" class="form-control"
+                   value="<?= h($projectValue) ?>" maxlength="100" list="known-projects"
+                   placeholder="e.g. murder-at-the-manor" autocomplete="off" spellcheck="false">
+            <?php if ($knownProjects): ?>
+            <datalist id="known-projects">
+              <?php foreach ($knownProjects as $kp): ?><option value="<?= h($kp) ?>"><?php endforeach; ?>
+            </datalist>
+            <?php endif; ?>
+            <small class="muted">The Project Tracker project's slug. Shown beside this post in other posts' Related Posts picker; leave blank for no project.</small>
+          </div>
+          <?php endif; ?>
+
           <!-- Related Posts -->
           <?php if ($relatedSupported): ?>
           <div class="meta-box">
@@ -753,11 +928,39 @@ require __DIR__ . '/partials/head.php';
               <select name="related_posts[]" id="related_posts" class="form-control related-select" multiple size="8">
                 <?php foreach ($otherPosts as $lp): ?>
                   <option value="<?= (int)$lp['id'] ?>" <?= in_array((int)$lp['id'], $postRelatedIds, true) ? 'selected' : '' ?>>
-                    <?= h($lp['title']) ?><?= $lp['status'] !== 'published' ? ' — ' . h($lp['status']) : '' ?>
+                    <?= h($lp['title']) ?><?= $lp['status'] !== 'published' ? ' — ' . h($lp['status']) : '' ?><?= !empty($lp['project_slug']) ? ' · 🧩 ' . h($lp['project_slug']) : '' ?>
                   </option>
                 <?php endforeach; ?>
               </select>
-              <small class="muted">Ctrl / ⌘-click to select several. Linked posts show as cards beside the post; leave empty to hide the section.</small>
+              <div class="related-actions">
+                <span id="related-count" class="muted"></span>
+                <button type="button" class="link-button" id="related-clear">Clear</button>
+              </div>
+              <small class="muted">Ctrl / ⌘-click to select several. 🧩 is the post's project. Linked posts show as cards beside the post; Clear (then Save) removes them all.</small>
+              <style>
+                .related-actions { display: flex; justify-content: space-between; align-items: center; margin: .4rem 0 .2rem; font-size: .85rem; }
+                .related-actions .link-button { background: none; border: 0; padding: 0; color: inherit; text-decoration: underline; cursor: pointer; font: inherit; font-weight: 600; }
+                .related-actions .link-button:disabled { opacity: .4; cursor: default; text-decoration: none; }
+              </style>
+              <script>
+                (function () {
+                  var sel = document.getElementById('related_posts'),
+                      btn = document.getElementById('related-clear'),
+                      out = document.getElementById('related-count');
+                  if (!sel || !btn) return;
+                  function count() {
+                    var n = sel.selectedOptions.length;
+                    out.textContent = n ? n + ' selected' : 'None selected';
+                    btn.disabled = n === 0;
+                  }
+                  btn.addEventListener('click', function () {
+                    Array.prototype.forEach.call(sel.options, function (o) { o.selected = false; });
+                    count();
+                  });
+                  sel.addEventListener('change', count);
+                  count();
+                })();
+              </script>
             <?php endif; ?>
           </div>
           <?php endif; ?>

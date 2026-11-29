@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__ . '/db.php';
+require_once __DIR__ . '/image-sizes.php';   // every upload saved in each size the pages draw
 
 // ── Slugs ──────────────────────────────────────────────────────────────────
 
@@ -283,13 +284,43 @@ function post_supports_thumbnail(): bool {
     return $ok;
 }
 
-// The image to show on listing cards (homepage/archives): the dedicated
-// thumbnail if one was set, otherwise the featured image. Returns the raw stored
-// reference (relative path or absolute URL) — pass through media_url() to render.
+// Whether the posts table has the project_slug column (added by migrate.php).
+// project_slug links a post to a Project Tracker project by the project's slug
+// — set in the editor's Project box, or by project-api.php when the Tracker
+// creates a post from an imported Project Data bundle.
+function post_supports_project(): bool {
+    static $ok = null;
+    if ($ok === null) {
+        try {
+            $stmt = db()->query(
+                "SELECT COUNT(*) FROM information_schema.COLUMNS
+                 WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'posts' AND COLUMN_NAME = 'project_slug'"
+            );
+            $ok = (int)$stmt->fetchColumn() > 0;
+        } catch (PDOException $e) {
+            $ok = false;
+        }
+    }
+    return $ok;
+}
+
+// A project slug as stored: lowercase letters, digits and hyphens, or '' when
+// the input can't be one. Same shape the Project Tracker requires of its slugs.
+function clean_project_slug(string $s): string {
+    $s = strtolower(trim($s));
+    return preg_match('/^[a-z0-9]+(?:-[a-z0-9]+)*$/', $s) && strlen($s) <= 100 ? $s : '';
+}
+
+// The image listing cards are cut from: the Featured image. (The editor's
+// separate Thumbnail box was retired once every size could be previewed and
+// replaced on its own — see includes/image-sizes.php. A stored thumbnail_image
+// is only used for a post that has no featured image; for posts that have
+// both, image_adopt_thumbnail() turned the thumbnail into hand-made crops.)
+// Returns the raw stored reference — pass through media_url() to render.
 function card_image_path(array $post): string {
-    $thumb = trim((string)($post['thumbnail_image'] ?? ''));
-    if ($thumb !== '') return $thumb;
-    return trim((string)($post['featured_image'] ?? ''));
+    $featured = trim((string)($post['featured_image'] ?? ''));
+    if ($featured !== '') return $featured;
+    return trim((string)($post['thumbnail_image'] ?? ''));
 }
 
 // Whether the post_related link table exists (added by migrate.php).
@@ -558,4 +589,36 @@ function reading_time(string $html): int {
 // Number of words in a post body (tags stripped). Shown at the foot of a post.
 function word_count(string $html): int {
     return str_word_count(wp_strip_all_tags($html));
+}
+
+// The published posts immediately before and after $post by publish time, for
+// the Previous / Next links at the foot of an article. Ties on published_at are
+// broken by id so two posts published in the same second still form a chain.
+function get_adjacent_posts(array $post): array {
+    $out = ['previous' => null, 'next' => null];
+    if (empty($post['published_at'])) return $out;
+    $at = $post['published_at'];
+    $id = (int)$post['id'];
+    try {
+        $prev = db()->prepare(
+            'SELECT id, title, slug, published_at FROM posts
+             WHERE status = "published" AND id <> ?
+               AND (published_at < ? OR (published_at = ? AND id < ?))
+             ORDER BY published_at DESC, id DESC LIMIT 1'
+        );
+        $prev->execute([$id, $at, $at, $id]);
+        $out['previous'] = $prev->fetch() ?: null;
+
+        $next = db()->prepare(
+            'SELECT id, title, slug, published_at FROM posts
+             WHERE status = "published" AND id <> ?
+               AND (published_at > ? OR (published_at = ? AND id > ?))
+             ORDER BY published_at ASC, id ASC LIMIT 1'
+        );
+        $next->execute([$id, $at, $at, $id]);
+        $out['next'] = $next->fetch() ?: null;
+    } catch (PDOException $e) {
+        // Navigation is a nicety — never let it break the article.
+    }
+    return $out;
 }

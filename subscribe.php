@@ -1,9 +1,11 @@
 <?php
 /**
- * subscribe.php — Receives an email from a post's mailing-list box and adds the
- * subscriber to that post's configured MailerLite group. Uses Post/Redirect/Get
+ * subscribe.php — Receives an email from a mailing-list box and adds the
+ * subscriber to the configured MailerLite group. Serves both the per-post box
+ * (post_id > 0, uses that post's group) and the site-wide box in the homepage
+ * sidebar (post_id 0, uses the group chosen in Settings). Uses Post/Redirect/Get
  * so a refresh never re-submits; the result is flashed back via the session,
- * scoped to the originating post.
+ * scoped to the originating box.
  */
 
 require_once __DIR__ . '/config.php';
@@ -22,13 +24,25 @@ $postId   = (int)($_POST['post_id'] ?? 0);
 $email    = trim((string)($_POST['email'] ?? ''));
 $honeypot = trim((string)($_POST['website'] ?? '')); // hidden anti-bot field
 
-// Resolve the post first so we always know where to redirect back to.
-$post = $postId ? get_post_by_id($postId) : null;
-if (!$post || $post['status'] !== 'published') {
-    header('Location: ' . SITE_URL, true, 302);
-    exit;
+// Two callers share this endpoint: the per-post box (post_id > 0) and the
+// site-wide box in the homepage sidebar (post_id 0). They differ only in which
+// group they subscribe to and where they redirect back to; the validation,
+// honeypot and CSRF handling below are identical.
+if ($postId > 0) {
+    // Resolve the post first so we always know where to redirect back to.
+    $post = get_post_by_id($postId);
+    if (!$post || $post['status'] !== 'published') {
+        header('Location: ' . SITE_URL, true, 302);
+        exit;
+    }
+    $view    = post_newsletter_view($post);
+    $homeUrl = post_url($post);
+    $backUrl = $homeUrl . '#newsletter-flash';
+} else {
+    $view    = site_newsletter_view();
+    $homeUrl = SITE_URL . '/';
+    $backUrl = SITE_URL . '/#newsletter-flash';
 }
-$backUrl = post_url($post) . '#newsletter-flash';
 
 /** Flash a message scoped to this post, then redirect back. */
 function newsletter_redirect(string $type, string $message, int $postId, string $backUrl): void {
@@ -41,10 +55,9 @@ function newsletter_redirect(string $type, string $message, int $postId, string 
     exit;
 }
 
-// The box must actually be enabled for this post and point at a configured group.
-$view = post_newsletter_view($post);
+// The box must actually be enabled and point at a configured group.
 if (!$view) {
-    header('Location: ' . post_url($post), true, 302);
+    header('Location: ' . $homeUrl, true, 302);
     exit;
 }
 

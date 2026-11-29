@@ -70,13 +70,24 @@ $showComments     = $commentsOn && ($postCommentsOpen || $commentCount > 0);
 // sidebar as mini cards; when empty, the sidebar shows Tags as usual.
 $relatedPosts = get_related_posts((int)$post['id']);
 
+// Previous / Next by publish time: "previous" is the post published right
+// before this one, "next" the one published right after it.
+$adjacent = get_adjacent_posts($post);
+
+// Meta description: the hand-written one, else a whitespace-collapsed excerpt
+// trimmed to ~160 characters (what search results actually show).
+$metaDesc = trim(preg_replace('/\s+/u', ' ', $post['meta_description'] ?: excerpt($post['content'], 35)));
+if (mb_strlen($metaDesc) > 160) {
+    $metaDesc = rtrim(mb_substr($metaDesc, 0, 157), " ,.;:-—…") . '…';
+}
+
 $ogImage = !empty($post['featured_image'])
-    ? media_url($post['featured_image'])
+    ? media_url(image_variant($post['featured_image'], 'share'))   // exactly the 1200×630 scrapers want
     : get_setting('default_og_image', '');
 
 $seo = [
     'title'          => $post['meta_title'] ?: $post['title'],
-    'description'    => $post['meta_description'] ?: excerpt($post['content'], 35),
+    'description'    => $metaDesc,
     'canonical'      => post_url($post),
     'og_type'        => 'article',
     'image'          => $ogImage,
@@ -91,10 +102,13 @@ $seo = [
 $extra_head = '';
 ob_start();
 render_article_jsonld($post);
-render_breadcrumb_jsonld([
-    ['name' => SITE_NAME, 'url' => SITE_URL],
-    ['name' => $post['title'], 'url' => post_url($post)],
-]);
+// Mirror the visible breadcrumb trail (Home / first category / post).
+$crumbs = [['name' => SITE_NAME, 'url' => SITE_URL]];
+if (!empty($post['categories'][0])) {
+    $crumbs[] = ['name' => $post['categories'][0]['name'], 'url' => category_url($post['categories'][0])];
+}
+$crumbs[] = ['name' => $post['title'], 'url' => post_url($post)];
+render_breadcrumb_jsonld($crumbs);
 $extra_head = ob_get_clean();
 
 require __DIR__ . '/themes/default/header.php';
@@ -133,7 +147,7 @@ require __DIR__ . '/themes/default/header.php';
 
       <?php if (!empty($post['featured_image'])): ?>
       <div class="post-full-image">
-        <img src="<?= h(media_url($post['featured_image'])) ?>"
+        <img src="<?= h(media_url(image_variant($post['featured_image'], 'large'))) ?>"
              alt="<?= h($post['title']) ?>" itemprop="image"
              width="1200" height="630">
       </div>
@@ -221,6 +235,29 @@ require __DIR__ . '/themes/default/header.php';
       </div>
 
     </article>
+
+    <?php if ($adjacent['previous'] || $adjacent['next']): ?>
+    <nav class="post-nav" aria-label="More posts">
+      <?php if ($adjacent['previous']): ?>
+        <a class="post-nav-link post-nav-prev" href="<?= h(post_url($adjacent['previous'])) ?>" rel="prev">
+          <svg class="post-nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M15.41 7.41 14 6l-6 6 6 6 1.41-1.41L10.83 12z"/></svg>
+          <span class="post-nav-text">
+            <span class="post-nav-label">Previous</span>
+            <span class="post-nav-title"><?= h($adjacent['previous']['title']) ?></span>
+          </span>
+        </a>
+      <?php else: ?><span></span><?php endif; ?>
+      <?php if ($adjacent['next']): ?>
+        <a class="post-nav-link post-nav-next" href="<?= h(post_url($adjacent['next'])) ?>" rel="next">
+          <span class="post-nav-text">
+            <span class="post-nav-label">Next</span>
+            <span class="post-nav-title"><?= h($adjacent['next']['title']) ?></span>
+          </span>
+          <svg class="post-nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M8.59 16.59 10 18l6-6-6-6-1.41 1.41L13.17 12z"/></svg>
+        </a>
+      <?php endif; ?>
+    </nav>
+    <?php endif; ?>
 
     <?php if ($newsletter): ?>
     <section class="newsletter-signup" id="newsletter">

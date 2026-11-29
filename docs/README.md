@@ -18,8 +18,12 @@ MySQL 5.7+ / MariaDB 10.3+.
 - **Moderated, threaded comments** — honeypot + injection/XSS/SQLi pattern screening,
   everything lands `pending` until approved in `/admin/comments.php`, optional email
   notification to the site owner on new submissions
-- **Per-post newsletter signup box** — integrates with MailerLite (see `MAILERLITE_*` in
-  `config.php`); degrades to "not shown" if unconfigured or the DB isn't migrated
+- **Newsletter signup boxes** — a per-post one (group and copy set in the editor) and a
+  site-wide one in the homepage sidebar (group and copy set in Settings). Both integrate with
+  MailerLite (see `MAILERLITE_*` in `config.php`) and degrade to "not shown" if unconfigured
+  or the DB isn't migrated
+- **Puzzle of the Week** — a puzzle image in the homepage sidebar with last week's answer
+  underneath it, queued by date in `/admin/puzzles.php` and rolling over on its own (no cron)
 - **Scheduled publishing** — set a future date and the post auto-publishes (no cron needed)
 - **Import Post** — fill the editor from a JSON file or pasted JSON (see `BLOG_IMPORT.md`)
 - **Related posts** — manually link posts from the editor; shown in the sidebar
@@ -36,6 +40,8 @@ MySQL 5.7+ / MariaDB 10.3+.
 - Clean URLs via `.htaccess` (`/my-post-slug`, `/category/name`, `/tag/name`)
 - CSRF protection, bcrypt password hashing, secure session cookies, HTTPS enforced via
   `.htaccess`, standard security headers (`X-Frame-Options`, `X-Content-Type-Options`, etc.)
+- Per-IP throttling on admin logins and on comment submissions; generated (never
+  caller-supplied) upload filenames with PHP disabled in `uploads/`
 - Brand theme matching frenikadevon.com
 - Mobile-responsive front-end and admin panel
 
@@ -65,9 +71,11 @@ define('SECRET_KEY', 'some-long-random-string');
 
 // Optional — leave MAILERLITE_API_KEY blank to disable the newsletter feature entirely.
 define('MAILERLITE_API_KEY', '');
-define('MAILERLITE_GROUPS', [
-    // '123456789' => 'General Newsletter',
-]);
+// Which of the Project Tracker registry's MailerLite groups posts may offer
+// (landing_group_key values); ids and names come from the registry feed.
+define('MAILERLITE_GROUP_KEYS', ['newsletter']);
+define('REGISTRY_FEED_URL', 'https://projects.frenikadevon.com/api/registry-feed.php');
+define('REGISTRY_FEED_TOKEN', '');   // = REGISTRY_FEED_TOKENS['blog'] in the tracker
 ```
 
 ### 4. Run installer
@@ -88,7 +96,8 @@ If you already ran `install.php` on an **older** version, upload the new files a
 every time you deploy — and adds each newer feature's schema piece if missing: `featured`,
 `views`, `likes`, the `FULLTEXT` search index, the `scheduled` post status, the `comments`
 table, the per-post `comments_open` toggle, `show_in_nav` on categories, the newsletter
-columns, `thumbnail_image`, and the `post_related` table. Fresh installs created by
+columns, `thumbnail_image`, the `post_related` table, the `puzzles` table, and the
+`idx_ip_created` index behind comment rate limiting. Fresh installs created by
 `install.php` already include everything, so this step is only for upgrades. Any feature whose
 schema piece hasn't been migrated in yet simply doesn't render, rather than erroring.
 

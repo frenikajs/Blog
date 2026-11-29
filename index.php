@@ -104,7 +104,7 @@ require __DIR__ . '/themes/default/header.php';
           <article class="featured-card">
             <?php if ($fImg !== ''): ?>
             <a class="featured-card-image" href="<?= post_url($fp) ?>">
-              <img src="<?= h(media_url($fImg)) ?>" alt="<?= h($fp['title']) ?>" loading="lazy">
+              <img src="<?= h(media_url(image_variant($fImg, 'featured'))) ?>" alt="<?= h($fp['title']) ?>" loading="lazy">
             </a>
             <?php endif; ?>
             <div class="featured-card-body">
@@ -142,7 +142,7 @@ require __DIR__ . '/themes/default/header.php';
           <?php if ($cImg !== ''): ?>
           <div class="post-card-image">
             <a href="<?= post_url($post) ?>">
-              <img src="<?= h(media_url($cImg)) ?>"
+              <img src="<?= h(media_url(image_variant($cImg, 'card'))) ?>"
                    alt="<?= h($post['title']) ?>"
                    loading="lazy" width="800" height="450">
             </a>
