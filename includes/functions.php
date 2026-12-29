@@ -304,6 +304,23 @@ function post_supports_project(): bool {
     return $ok;
 }
 
+// A project's published posts, newest first (homepage-feed.php?project=…).
+function get_project_posts(string $projectSlug, int $limit = 1): array {
+    if ($projectSlug === '' || !post_supports_project()) return [];
+    try {
+        $stmt = db()->prepare(
+            'SELECT * FROM posts
+              WHERE project_slug = ? AND status = "published" AND published_at <= NOW()
+              ORDER BY published_at DESC, id DESC
+              LIMIT ?'
+        );
+        $stmt->execute([$projectSlug, $limit]);
+        return $stmt->fetchAll();
+    } catch (PDOException $e) {
+        return [];
+    }
+}
+
 // A project slug as stored: lowercase letters, digits and hyphens, or '' when
 // the input can't be one. Same shape the Project Tracker requires of its slugs.
 function clean_project_slug(string $s): string {

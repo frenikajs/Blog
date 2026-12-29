@@ -210,6 +210,10 @@ clamped to 1–6 (default 3). Only *published* posts are listed, and only the fi
     "dateLabel": "…", "categories": ["Mystery Games"], "readingMinutes": 4 } ] }
 ```
 
+`?project=<slug>` instead of `page` lists the published posts linked to that Project Tracker project
+(`posts.project_slug`), newest first, with `"project"` in place of `"page"`; none = an empty list.
+frenikadevon.com's landing pages use it to show a project's latest post.
+
 `image` is the 16:10 `featured` size. The page keys are what the sites ask for — renaming one
 means changing both sides.
 
